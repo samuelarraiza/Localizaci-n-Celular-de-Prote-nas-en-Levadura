@@ -1,6 +1,6 @@
 ---
 title: "Análisis Exploratorio de Datos para la Predicción de la Localización Celular de Proteínas en Levadura"
-author: "Javier Arbeloa Paniagua y Samuel Arraiza Recalde"
+author: "Samuel Arraiza Recalde"
 date: "2025-03-15"
 output: html_document
 ---
