@@ -1,0 +1,1614 @@
+---
+title: "Análisis Exploratorio de Datos para la Predicción de la Localización Celular de Proteínas en Levadura"
+author: "Javier Arbeloa Paniagua y Samuel Arraiza Recalde"
+date: "2025-03-15"
+output: html_document
+---
+
+# Análisis Exploratorio de Datos para la Predicción de la Localización Celular de Proteínas en Levadura
+
+### **Resumen del contexto:**
+
+Se ha realizado un estudio en el que el objetivo es predecir la localización (dentro de una célula) de una proteína en la levadura. Dadas 8 variables predictivas que son diferentes propiedades de cada proteína queremos ser capaces de saber en qué lugar se encuentra.
+
+Su importancia radica en que la ubicación de una proteína en la célula está estrechamente relacionada con su función. Esto tiene aplicaciones en la investigación de enfermedades, desarrollo de fármacos y terapias génicas, ya que muchas patologías están vinculadas a proteínas mal localizadas. También es útil en biotecnología para optimizar la producción de enzimas y proteínas terapéuticas. Su avance podría mejorar significativamente la predicción de funciones proteicas y su impacto en diversos campos científicos.
+
+Nuestro trabajo no se centra en la aplicación de modelos para la predicción, sino en el análisis y la visualización de datos para identificar relaciones y comprender su comportamiento. Por ello, realizaremos un estudio profundo de los datos para entender completamente su distribución antes de aplicar cualquier modelo predictivo.
+
+Cabe mencionar que es una tarea difícil la de predecir en que posición se encuentra una proteína ya que muchas de estas se mueven por dentro de la célula y no están en una posición fija, por ello seria recomendable no atribuir la proteína a una sola posición sino poder etiquetar una proteína con mas de una posición.
+
+### **El data set:**
+
+Es un conjunto de datos real recogido en 1996, que consta de 1484 instancias. Al no ser un data set muy grande, no será necesario dividir el análisis en muestras, por lo que podremos trabajar con todas las instancias. Afortunadamente, no presenta valores perdidos. En principio, las 8 variables a estudiar se consideran continuas (mas adelante veremos que no todas son continuas), pero al cargar los datos hemos observado que algunas columnas contienen valores que podrían ser discretos, por lo que será necesario revisarlo.
+
+```{r}
+#Librerias
+library(ggplot2)
+library(dplyr)
+library(GGally)
+library(patchwork)
+library(reshape2)   
+library(gridExtra)  
+library(FactoMineR)
+library(factoextra)
+library(corrplot)
+library(psych)
+library(igraph)
+library(tidygraph)
+library(ggraph)
+library(hopkins)
+library(cluster) 
+library(tidyr)
+library(reshape2)
+library(knitr)
+library(biotools)
+library(dbscan)
+library(e1071)
+library(caret)
+library(NbClust)
+library(mda)
+
+
+data <- read.csv("data/yeast.data", 
+                 header = FALSE, sep = "")
+colnames(data) <- c("Sequence Name", "mcg", "gvh", "alm", "mit", "erl", "pox", "vac", "nuc", "loc")
+
+#LAS CELULAS EN LA COMUNIDAD CIENTIFICA SE DIBUJAN CON ESTOS COLORES
+paleta_proteinas <- c(  
+  "NUC" = "#8E44AD",
+  "CYT" = "#3498DB",
+  "ME1" = "#E74C3C",
+  "ME2" = "#E67E22",
+  "ME3" = "#F1C40F",
+  "MIT" = "#1ABC9C",
+  "ERL" = "#2ECC71",
+  "POX" = "#95A5A6",
+  "VAC" = "#FF69B4",
+  "EXC" = "#fffd81"
+)
+
+paleta_graf <- c("0"="#8b0000",
+                 "1"="#ff6961",
+                 "2"= "#ff7c70",
+                "3" ="#7cb7f8",
+                "4" = "#52a6fa",
+                "5" = "#12079e",
+                "6" = "#000048")
+
+set.seed(100)
+
+
+```
+
+## **Análisis de las variables por separado:**
+
+Como no tenemos nada más que 8 variables explicativas. Para comenzar con el estudio realizaremos un análisis por separado de cada una de las variables. Tanto ver que significan como ver cómo se comporta, outliers, etc.
+
+### **mcg: McGeochs method for signal sequence recognition.**
+
+McGeoch's method es una técnica para identificar péptidos señal, secuencias cortas de aminoácidos que dirigen a las proteínas hacia su ubicación correcta en la célula, como vías de secreción. Este método se basa en el reconocimiento de patrones estadísticos y computacionales para predecir si una secuencia de aminoácidos funciona como péptido señal.
+
+¿Cómo funciona? Perfiles de hidrofobicidad: Los péptidos señal suelen tener regiones hidrofóbicas, especialmente en el extremo N-terminal de la proteína.
+
+Análisis estadístico: Se utilizan secuencias señal conocidas para identificar características comunes y compararlas con secuencias desconocidas.
+
+Puntuación por umbral: Se aplica un sistema de puntuación para determinar la probabilidad de que una secuencia sea un péptido señal.
+
+Resultado estimado El método proporciona una probabilidad que indica si una secuencia de aminoácidos podría funcionar como péptido señal. Es una herramienta útil para predecir proteínas destinadas a secreción o inserción en membranas.
+
+```{r}
+data %>%
+  summarise(
+    media = mean(mcg, na.rm = TRUE),
+    mediana = median(mcg, na.rm = TRUE),
+    desviacion_estandar = sd(mcg, na.rm = TRUE),
+    min_valor = min(mcg, na.rm = TRUE),
+    max_valor = max(mcg, na.rm = TRUE),
+  )
+
+data %>%
+  filter(mcg == 1) %>%
+  show()
+
+h <- ggplot(data, aes(x = mcg)) +
+    geom_histogram(aes(y = ..density..), fill = "#ff7c70", color ="black") +
+    geom_density(color = "#52a6fa", size = 1) +
+    labs(title = paste("Histograma de mcg")) +
+    theme_minimal()
+  
+print(h)
+
+shapiro.test(data$mcg) #Al ser n<5000
+
+ggplot(data, aes(x = "", y = mcg)) + 
+  geom_violin(fill = "#ff7c70", color = "black") +
+  labs(title = "Diagrama de Violín de mcg", x = "", y = "mcg") +
+  theme_minimal()
+
+ggplot(data, aes(x = "", y = mcg)) + 
+  geom_boxplot(width=0.1, fill="#ff7c70") +
+  labs(title = "Diagrama de caja de mcg", x = "", y = "mcg") +
+  theme_minimal()
+
+data %>%
+  filter(mcg < 0.2) %>%
+  show()
+
+data %>%
+  filter(mcg < 0.15) %>%
+  show()
+
+```
+
+La media esta en 0.5 de probabilidad de ser peptido señal. El máximo valor es 1, luego hay al menos un peptido señal, y por tanto, estará localizado en la membrana. El valor minimo NO es 0, luego toda secuencia tiene probabilidad de ser peptido señal.
+
+Confirmamos que solo hay uno que es 100% peptido señal. Y observamos que esta en la membrana
+
+Observamos que la cola derecha es mucho más larga al llegar valores hasta el 1. Y es unimodal.
+
+Confirmamos normalidad p-valor \< 0.05
+
+Tanto en el gráfico de violín como el de caja, observamos que la mayoria de los datos se encuentran un poco por debajo el 0.5, es decir, la media (intuyo que no proporcionan gran información sobre la localización) y los que no se encunetran ahí tienden a ser mayores (cola derecha mayor como hemos observamo en el histograma). Un posible outlier en del valorminimo.
+
+Menor que 0.2 hay 9 y menor que 0.15 solo esta el valor minimo. Habria que hacer test de outlier.
+
+### **gvh: von Heijnes method for signal sequence recognition**
+
+El método de Gunnar von Heijne (GVH) es una técnica ampliamente utilizada para predecir péptidos señal, secuencias cortas de aminoácidos que dirigen a las proteínas hacia su destino correcto en la célula. Este método se basa en el análisis estadístico de secuencias señal confirmadas experimentalmente y se centra en tres regiones clave de un péptido señal:
+
+¿Cómo funciona el método GVH?
+
+1.  Región n (región N-terminal):
+
+    -   Contiene aminoácidos con carga positiva (como Arg o Lys).
+
+    -   Facilita el reconocimiento inicial de la secuencia señal.
+
+2.  Región h (núcleo hidrofóbico):
+
+    -   Es una secuencia de aminoácidos hidrofóbicos que forman el núcleo del péptido señal.
+
+    -   Esencial para la interacción con la partícula de reconocimiento de señal (SRP), que dirige las proteínas al compartimento celular correcto.
+
+3.  Región c (sitio de corte):
+
+    -   Es el lugar donde el péptido señal es cortado una vez que la proteína alcanza su destino.
+
+    -   Suele seguir la regla (-3, -1): en la posición -3 (respecto al sitio de corte) hay un aminoácido pequeño y neutro, y en la posición -1 suele haber Ala, Ser o Gly.
+
+Sistema de puntuación GVH
+
+Von Heijne desarrolló un sistema de puntuación basado en:
+
+-   Frecuencias de aminoácidos en secuencias señal conocidas.
+
+-   Patrones de hidrofobicidad y carga.
+
+-   Preferencias en el sitio de corte.\
+    El método asigna una puntuación de probabilidad para predecir si una secuencia contiene un péptido señal y dónde se encuentra el sitio de corte.
+
+En principio los resultados deberian ser similares a los de MCGregor
+
+```{r}
+data %>%
+  summarise(
+    media = mean(gvh, na.rm = TRUE),
+    mediana = median(gvh, na.rm = TRUE),
+    desviacion_estandar = sd(gvh, na.rm = TRUE),
+    min_valor = min(gvh, na.rm = TRUE),
+    max_valor = max(gvh, na.rm = TRUE),
+  )
+
+data %>%
+  filter(gvh == 1) %>%  
+  show()
+
+h <- ggplot(data, aes(x = gvh)) +     
+  geom_histogram(aes(y = ..density..), fill = "#ff7c70", color = "black") +    geom_density(color = "#52a6fa", size = 1) +     
+  labs(title = paste("Histograma de gvh")) +     
+  theme_minimal()   
+print(h)
+
+shapiro.test(data$gvh) #Al ser n<5000
+
+ggplot(data, aes(x = "", y = gvh)) +    
+geom_violin(fill = "#ff7c70", color = "black") +   
+labs(title = "Diagrama de Violín de gvh", x = "", y = "gvh") +   
+theme_minimal()
+
+ggplot(data, aes(x = "", y = gvh)) +   
+geom_boxplot(width=0.1, fill="#ff7c70") +   
+  labs(title = "Diagrama de caja de gvh", x = "", y = "gvh") +   
+  theme_minimal()
+```
+
+Observaciones: Valores casi identicos a mcg. Probablemente esten muy correlacionados
+
+Confirmamos que solo hay uno que es 100% peptido señal. Y observamos que esta en la membrana. Sin embargo, tiene muy poco mcg (0.39)
+
+Observamos ambas colas son más parecidas que en mcg. Y es unimodal. Muy parecido a mcg
+
+Confirmamos normalidad p-valor \< 0.05
+
+Parecidas conclusiones que en el mcg, sin embargo, este es algo más pesimista ya que hay menos valores a partir del 0.75. Pudiendo ser el 1.0 un posible outlier.
+
+### alm: Score of the ALOM membrane spanning region prediction program.
+
+El método ALOM (Algorithm for Membrane Protein Prediction) es un enfoque computacional utilizado para predecir regiones transmembrana en proteínas de membrana. El puntuación ALOM es un valor numérico generado por el programa que indica la probabilidad de que un segmento de una proteína esté embebido en una membrana biológica.
+
+¿Qué es el método ALOM?
+
+El programa ALOM predice las regiones transmembrana de las proteínas basándose en la hidrofobicidad de sus secuencias de aminoácidos. Estas regiones suelen estar compuestas por aminoácidos hidrofóbicos que interactúan favorablemente con la bicapa lipídica de la membrana celular.
+
+Principios del método
+
+1.  Análisis de hidrofobicidad: Las regiones transmembrana suelen ser hidrofóbicas, es decir, ricas en aminoácidos no polares (como Leucina, Valina e Isoleucina).
+
+2.  Puntuación estadística: El programa analiza ventanas deslizantes de aminoácidos y calcula una puntuación basada en la hidrofobicidad de cada residuo.
+
+3.  Predicción de segmentos transmembrana: Identifica regiones donde la hidrofobicidad supera un umbral determinado, indicando un posible segmento transmembrana.
+
+Puntuación ALOM
+
+-   La puntuación ALOM es un valor similar a una probabilidad que refleja la probabilidad de que un segmento de la proteína sea transmembrana.
+
+-   Puntuaciones altas (generalmente por encima de un umbral) indican una mayor probabilidad de que la región forme parte de un dominio transmembrana.
+
+-   La puntuación también puede reflejar el número de segmentos transmembrana predichos y su posición en la secuencia.
+
+Resultado e interpretación
+
+-   La puntuación ALOM proporciona un valor numérico que permite clasificar las regiones de la proteína según su probabilidad de ser transmembrana.
+
+-   El programa asigna un valor de hidrofobicidad a cada aminoácido y calcula un promedio en ventanas deslizantes para obtener una puntuación global para cada segmento.
+
+En resumen, a diferencia de mcg y gvh no mide peptidos de señal sino que mide probabilidad de ser proteina transmembrana. Pero su test se basa en la hidrofobicidad como lo anteriores.
+
+```{r}
+data %>%
+  summarise(
+    media = mean(alm, na.rm = TRUE),
+    mediana = median(alm, na.rm = TRUE),
+    desviacion_estandar = sd(alm, na.rm = TRUE),
+    min_valor = min(alm, na.rm = TRUE),
+    max_valor = max(alm, na.rm = TRUE),
+  )
+
+data %>%   
+  filter(alm == 1) %>%     
+  show()
+
+h <- ggplot(data, aes(x = alm)) +        
+  geom_histogram(aes(y = ..density..), fill = "#ff7c70", color = "black") +    geom_density(color = "#52a6fa", size = 1) +        
+  labs(title = paste("Histograma de alm")) +        
+  theme_minimal()   
+print(h)
+
+shapiro.test(data$alm) #Al ser n<5000
+
+ggplot(data, aes(x = "", y = alm)) +     
+  geom_violin(fill ="#ff7c70", color = "black") +    
+  labs(title = "Diagrama de Violín de alm", x = "", y = "alm") +    
+  theme_minimal()
+
+ggplot(data, aes(x = "", y = alm)) +    
+geom_boxplot(width=0.1, fill="#ff7c70") +      
+labs(title = "Diagrama de caja de alm", x = "", y = "alm") +      
+theme_minimal()
+```
+
+Observaciones: La media es 0.5 (igual que las otras), el valor minimo es algo mayor y hay al mnos uno que 100% es proteina transmebrana. Solo que la desviacion es algo menor (peor, ya que cuantos mas valores al rededor de 0.5 menos claras estan las cosas).
+
+Confirmamos que hay dos que es 100% son proteinas transmembranas. Y observamos que estan en el citoplasma. (RARO. Segun nuestras investigaciones, es transmembrana porque atraviesa las membranas y esta en el citoplasma porque podria estar atravesando membrans que no son las de la celula sino que son de organulos, vesiculas, etc. Por esta razon podriamos pensar que esta variable no nos va ha ser muy util y que nos podria confundir bastante)
+
+Observamos colaa izquierda mucho amyor. Y 1.0 puede ser outlier.
+
+Confirmamos normalidad p-valor \< 0.05
+
+Observamos mayoria de valores sobre 0.5, y mas hacia resultados pesimistas que optimistas. Los valores con alm=1.0 parecen outliers ademas de estar localizados en el citoplasma que no cuadra con los resultados del test.
+
+### mit: Score of discriminant analysis of the amino acid content of the N-terminal region (20 residues long) of mitochondrial and non-mitochondrial proteins.
+
+El MIT score es un valor derivado de un análisis discriminante de la composición de aminoácidos en la región N-terminal de las proteínas, utilizado para predecir si una proteína es mitocondrial o no mitocondrial. La región N-terminal de las proteínas es crucial para dirigirlas a compartimentos celulares específicos, como las mitocondrias.
+
+Conceptos clave del MIT Score
+
+1.  Análisis discriminante:
+
+    -   Es un método estadístico que clasifica observaciones en categorías predefinidas (en este caso, proteínas mitocondriales y no mitocondriales) basándose en variables predictoras, como la composición de aminoácidos de los primeros 20 residuos (región N-terminal) de la secuencia proteica.
+
+    -   El objetivo es separar proteínas mitocondriales de no mitocondriales según sus perfiles de aminoácidos.
+
+Contenido de aminoácidos:
+
+-   El método se centra en los primeros 20 aminoácidos de la secuencia proteica, que a menudo contienen péptidos señal o señales de direccionamiento.
+
+-   Las proteínas mitocondriales tienen patrones de aminoácidos distintivos en su región N-terminal que las diferencian de las proteínas no mitocondriales.
+
+El MIT score refleja la probabilidad de que una proteína pertenezca a la categoría mitocondrial.
+
+-   Un puntuación alta sugiere que la proteína es probablemente mitocondrial.
+
+-   Un puntuación baja indica que es más probable que no sea mitocondrial.
+
+¿Cómo funciona?
+
+1.  Se analizan los primeros 20 aminoácidos (N-terminal) de cada proteína para determinar su composición de aminoácidos.
+
+2.  El análisis discriminante identifica los residuos o combinaciones de aminoácidos estadísticamente significativos para distinguir entre proteínas mitocondriales y no mitocondriales.
+
+3.  El resultado es un valor numérico (MIT score): las proteínas con puntuaciones más altas tienen mayor probabilidad de ser mitocondriales, mientras que las puntuaciones más bajas indican lo contrario.
+
+Rango e interpretación del MIT Score
+
+-   Puntuaciones altas: Mayor probabilidad de que la proteína sea mitocondrial.
+
+-   Puntuaciones bajas: Menor probabilidad de que la proteína sea mitocondrial.
+
+En resumen, variable importante para evr si la localización es mitocondrial y a priori 0 correlacionado con las anteriores.
+
+```{r}
+data %>%
+  summarise(
+    media = mean(mit, na.rm = TRUE),
+    mediana = median(mit, na.rm = TRUE),
+    desviacion_estandar = sd(mit, na.rm = TRUE),
+    min_valor = min(mit, na.rm = TRUE),
+    max_valor = max(mit, na.rm = TRUE),
+  )
+
+data %>%      
+  filter(mit == 1) %>%        
+  show()
+
+h <- ggplot(data, aes(x = mit)) +           
+geom_histogram(aes(y = ..density..), fill = "#ff7c70", color = "black") +    geom_density(color = "#52a6fa", size = 1) +           
+  labs(title = paste("Histograma de mit")) +          
+  theme_minimal()    
+print(h)
+
+shapiro.test(data$mit) #Al ser n<5000
+
+ggplot(data, aes(x = "", y = mit)) +        
+geom_violin(fill = "#ff7c70", color = "black") +       
+labs(title = "Diagrama de Violín de mit", x = "", y = "mit") +       
+theme_minimal()
+
+ggplot(data, aes(x = "", y = mit)) +     
+geom_boxplot(width=0.1, fill="#ff7c70") +       
+labs(title = "Diagrama de caja de mit", x = "", y = "mit") +      
+theme_minimal()
+```
+
+Observaciones: La media es 0.26 (baja luego no hay tantas en mitocondrias), el valor minimo es 0 (luego hay alguna que 100% NO es mitocondrial) y hay al menos uno que 100% es mitocondrial.
+
+Confirmamos que hay una que es 100% mitocondrial segun el test. Y observamos que estan en el citoplasma. (RARO, entiendo que deberian estar en la mitocondria)
+
+Observamos cola derecha es mucho mayor. Pero la mayoria estan sobre el 0.22. Y 1.0 puede ser outlier.
+
+Confirmamos normalidad p-valor \< 0.05
+
+Observamos mayoria de valores sobre 0.25, y mas hacia resultados pesimistas que optimistas. Los valores con mit=1.0 parecen outliers ademas de estar localizados en el citoplasma que no cuadra con los resultados del test.
+
+### erl: Presence of "HDEL" substring (thought to act as a signal for retention in the endoplasmic reticulum lumen). Binary attribute (variable categorica).
+
+Se trata de un análisis que busca la presencia de la secuencia "HDEL" en una proteína. HDEL es una secuencia de cuatro aminoácidos (Histidina - Ácido aspártico - Glutámico - Leucina) que actúa como una señal de retención en el retículo endoplásmico (RE, ERL en ingles).\
+
+Esta señal es importante porque indica que la proteína debe quedarse en el lumen (interior) del RE y no salir hacia otras partes de la célula. Buscas si la secuencia "HDEL" está presente al final (C-terminal) de la proteína.
+
+El resultado es binario:
+
+-   1 (sí): la proteína tiene la secuencia HDEL. Si la proteina tiene HDEL, es muy probable que permanezca dentro del Reticulo endoplasmatico.
+
+-   0.5 (no): la proteína no tiene la secuencia HDEL. Si la proteina no tiene HDEL la proteina viajara fuera del Reticulo endoplasmatico.
+
+Con esta variable podremos ser capaces de localizar las celulas que estan exactamente en la localizacion ERL. Al ser una variable categorica y no numerica debere hacer un analisis diferente al hecho anteriormente.
+
+```{r}
+data %>%
+  filter(!is.na(erl)) %>%
+  group_by(erl) %>%
+  summarise(conteo = n())
+
+data %>%
+  filter(!is.na(erl)) %>%
+  count(erl) %>%
+  ggplot(aes(x = as.factor(erl), y = n, fill = as.factor(erl))) +
+  geom_bar(stat = "identity") +
+  labs(x = "Valor de erl", y = "Frecuencia", title = "Distribución de valores de erl") +
+  theme_minimal() +
+  scale_fill_manual(values = c("0.5" = "#ff7c70", "1" = "#52a6fa"))
+
+data %>%
+  filter(erl != 0.5) %>%
+  print()
+
+
+
+
+
+
+```
+
+La mayoría de las proteínas, como es de esperar, no presentan esta secuencia (totalmente desbalanceado). Por ello, esta característica puede ser una variable muy útil para predecir la localización, ya que si su valor es 1 indicará claramente que la proteína se encuentra en el retículo endoplasmático.
+
+Aun así, observamos que, aunque todas las proteínas con localización = ERL tienen erl = 1, también existen proteínas con erl = 1 que no se encuentran en el retículo endoplasmático. Por ello, debemos ser cautelosos. Más adelante, en la investigación, se analizará cada variable y su relación con la localización, por lo que profundizaremos en este estudio.
+
+Por otro lado, debemos saber que esta variable es una variable categórica y no numérica. Aunque en el conjunto de datos se indica que todas las variables son numéricas, esto no es del todo cierto.
+
+Aunque no será nuestra tarea principal, si queremos realizar una predicción utilizando diferentes modelos predictivos, tendremos que considerar que la mayoría de las técnicas de aprendizaje automático no admiten variables categóricas directamente, por lo que será necesario aplicar alguna transformación (one-hot encoding, binary encoding, u otra que se adapte mejor a nuestras necesidades). Tambien, por ejempo, para el PCA se necesita que todas las variables sean numericas.
+
+De momento vamos a dejar la variable sin modificarla. Como todas las demas variables aon probabilidades una idea que nos surgiria seria transformar los 1 en 0.9 y los 0.5 en 0.05 por ejemplo.
+
+### pox: Peroxisomal targeting signal in the C-terminus.
+
+El Peroxisomal Targeting Signal (PTS) es una secuencia específica de aminoácidos en las proteínas que actúa como una señal para que estas sean transportadas a los peroxisomas, unos orgánulos celulares involucrados en procesos como la detoxificación y la oxidación de ácidos grasos.
+
+Existen dos tipos de señales de destino peroxisomal:
+
+1.  PTS1 (en el C-terminal): La secuencia más común es Ser-lys-leu (SKL), que se encuentra en el extremo C-terminal de la proteína.
+
+2.  PTS2 (en el N-terminal): Menos común, se encuentra en el N-terminal de la proteína.
+
+Como es una variable categorica, tenemos que hacer un analisis parecido al que acabamos de hacer con erl.
+
+```{r}
+data %>%
+  filter(!is.na(pox)) %>%
+  group_by(pox) %>%
+  summarise(conteo = n())
+
+data %>%
+  filter(!is.na(pox)) %>%
+  count(pox) %>%
+  ggplot(aes(x = as.factor(pox), y = n, fill = as.factor(pox))) +
+  geom_bar(stat = "identity") +
+  labs(x = "Valor de pox", y = "Frecuencia", title = "Distribución de valores de pox") +
+  theme_minimal() +
+  scale_fill_manual(values = c("0" = "#52a6fa","0.5" = "#ff6961", "0.83" = "#ff7c70"))
+
+data %>%
+  filter(pox != 0) %>%
+  print()
+```
+
+Las conclusiones son muy parecidas al las sacadas anteriormente con erl.
+
+Es cierto que, al no proporcionarnos la metodología de puntuación, nos resulta extraño puntuar pox como 0, 0.5 o 0.85, ya que, a priori, es una variable binaria. Hemos interpretado que, para convertirla en una variable numérica, han utilizado la idea que mencionamos anteriormente: convertirla en probabilidades en función de la secuencia encontrada. En este caso, imaginamos que el proceso sería algo como esto: si no hay secuencia, la probabilidad es 0; si hay PTS2, se le asigna una probabilidad de 0.5; y si hay PTS1, se le asigna una probabilidad de 0.83. Dada la forma de trabajar de quienes construyeron el conjunto de datos, sospechamos que con est han seguido un enfoque similar.
+
+### vac: Score of discriminant analysis of the amino acid content of vacuolar and extracellular proteins.
+
+El estudio utiliza el análisis discriminante para clasificar proteínas según su localización celular, específicamente en dos grupos: proteínas vacuolares (en el interior de la vacuola) y proteínas extracelulares (fuera de la célula). El análisis se basa en el contenido de aminoácidos de las proteínas. Proporcionando un score que indica la probabilidad de que una proteína se encuentre en la vacuola.
+
+Siguiendo la misma línea que en las otras variables, este estudio nos servirá para determinar específicamente si se encuentra en la localización VAC.
+
+```{r}
+data %>%
+  summarise(
+    media = mean(vac, na.rm = TRUE),
+    mediana = median(vac, na.rm = TRUE),
+    desviacion_estandar = sd(vac, na.rm = TRUE),
+    min_valor = min(vac, na.rm = TRUE),
+    max_valor = max(vac, na.rm = TRUE),
+  )
+
+h <- ggplot(data, aes(x = vac)) +           
+geom_histogram(aes(y = ..density..), fill = "#ff7c70", color = "black") +    geom_density(color = "#52a6fa", size = 1) +           
+  labs(title = paste("Histograma de vac")) +          
+  theme_minimal()    
+print(h)
+
+shapiro.test(data$vac) #Al ser n<5000
+
+ggplot(data, aes(x = "", y = vac)) +        
+geom_violin(fill = "#ff7c70", color = "black") +       
+labs(title = "Diagrama de Violín de vac", x = "", y = "vac") +       
+theme_minimal()
+
+ggplot(data, aes(x = "", y = vac)) +     
+geom_boxplot(width=0.1, fill="#ff7c70") +       
+labs(title = "Diagrama de caja de vac", x = "", y = "vac") +      
+theme_minimal()
+```
+
+Observamos que la media esta en 0.5 y que hay poca desviacion. Por lo tanto es una variable que deja las cosas poco claras ya que una si todas las probabilidades estan al rededor de 0.5 no podemos determinar nada.
+
+Observamos que claramente hay una cola más pronunciada en la parte derecha, lo que puede beneficiarnos, ya que esos valores ayudarán a esclarecer que las proteínas no se localizan en las vacuolas. Sin embargo, la mayoría de los valores se concentran alrededor de la media y, cuando no es así, estamos hablando de excepciones.
+
+Confirmamos normalidad
+
+En resumen, esta variable no nos proporciona una conclusión clara. Aunque existe una ligera tendencia hacia probabilidades menores a 0.5, esta es mínima.
+
+### nuc: Score of discriminant analysis of nuclear localization signals of nuclear and non-nuclear proteins.
+
+Se trata de un análisis discriminante aplicado a señales de localización nuclear (NLS). Las NLS son secuencias cortas de aminoácidos que actúan como etiquetas que dirigen a las proteínas hacia el núcleo de la célula, donde cumplen funciones específicas. Estas secuencias son reconocidas por transportadores especializados (importinas) que facilitan el transporte a través de la envoltura nuclear.
+
+Se asigna una puntuación (score) a cada proteína según la probabilidad de que sea nuclear o no.
+
+```{r}
+data %>%
+  summarise(
+    media = mean(nuc, na.rm = TRUE),
+    mediana = median(nuc, na.rm = TRUE),
+    desviacion_estandar = sd(nuc, na.rm = TRUE),
+    min_valor = min(nuc, na.rm = TRUE),
+    max_valor = max(nuc, na.rm = TRUE),
+  )
+
+h <- ggplot(data, aes(x = nuc)) +           
+geom_histogram(aes(y = ..density..), fill = "#ff7c70", color = "black") +    geom_density(color = "#52a6fa", size = 1) +           
+  labs(title = paste("Histograma de nuc")) +          
+  theme_minimal()    
+print(h)
+
+shapiro.test(data$nuc) #Al ser n<5000
+
+ggplot(data, aes(x = "", y = nuc)) +        
+geom_violin(fill = "#ff7c70", color = "black") +       
+labs(title = "Diagrama de Violín de nuc", x = "", y = "nuc") +       
+theme_minimal()
+
+ggplot(data, aes(x = "", y = nuc)) +     
+geom_boxplot(width=0.1, fill="#ff7c70") +       
+labs(title = "Diagrama de caja de nuc", x = "", y = "nuc") +      
+theme_minimal()
+```
+
+Observamos que la media se encuentra en valores bajos, lo que sugiere que probablemente haya pocas proteínas localizadas en el núcleo. Es positivo que los valores se alejen de 0.5, ya que esto reduce la incertidumbre en la clasificación.
+
+Observamos que, aunque la mayoría de los valores se encuentran alrededor de 0.2, existe una clara cola hacia la derecha, donde aparecen instancias de proteínas con altas probabilidades de localizarse en el núcleo. Esta variable podría resultar interesante y efectiva.
+
+Confirmamos normalidad.
+
+Se observa con mayor claridad que los valores que mencionábamos, y que podrían ser determinantes, se encuentran por encima del primer cuartil, el cual también resulta ser significativamente mayor que el segundo cuartil.
+
+### ANALISIS GLOBAL DESPUES DE REALIZAR EL ANALISIS POR SEPARADO DE LAS VARIABLES EXPLICATIVAS
+
+Observamos que se han centrado en recopilar variables que podrían determinar la localización específica de las proteínas dentro de la célula. Por ello, esperamos encontrar una alta correlación entre cada variable y la clase correspondiente en la variable loc. También es importante analizar las correlaciones entre las propias variables, ya que algunas de ellas parecen medir aspectos similares (y podría bastar con utilizar solo una para la predicción), además de identificar posibles relaciones adicionales que nos puedan aportar valor.
+
+En cuanto a la metodología de adquisición de los datos, observamos que ha sido bastante homogénea. Se ha tratado de identificar secuencias de aminoácidos comunes en proteínas que cumplen funciones específicas en determinadas partes de la célula. Dependiendo de la variable, los resultados pueden ser más o menos interesantes.
+
+Por ejemplo, las variables continuas cuya media se aleja de 0.5 podrían ser especialmente útiles, ya que reducen la incertidumbre, como es el caso de *mit* o *nuc*. En este sentido, si una de estas variables presenta un valor más alto, por ejemplo, 0.5, y los valores de las demás variables están alrededor de 0.5 o incluso son mayores, podríamos decir que, aunque en principio haya una incertidumbre máxima, la probabilidad de que se encuentre en esta variable es mayor.
+
+Por otro lado, las variables discretas (que han sido transformadas a continuas) y que presentan un desbalance podrían ayudarnos a identificar clases minoritarias de manera más directa.
+
+No obstante, aún queda mucho análisis por realizar y, por ahora, no podemos sacar conclusiones definitivas.
+
+## ANALISIS DE LA VARIABLE LOC
+
+Para finalizar el análisis individual de las variables, nos enfocaremos en la más importante: la variable a predecir. Este paso es clave, ya que nos permitirá comprender mejor su comportamiento y su impacto en el modelo.
+
+Como ya hemos explicado antes esta es una variable categorica donde cada categoria representa una posicion de la celula.
+
+Los métodos más usados para localizar una proteína incluyen la microscopía de fluorescencia, que la visualiza en la célula, y el fraccionamiento celular, que la identifica en compartimentos separados.
+
+```{r}
+
+data %>%
+  filter(!is.na(loc)) %>%
+  group_by(loc) %>%
+  summarise(conteo = n())
+
+# Filtrar, contar y graficar
+data %>%
+  filter(!is.na(loc)) %>%
+  count(loc) %>%
+  ggplot(aes(x = as.factor(loc), y = n, fill = loc)) + 
+  geom_bar(stat = "identity") + 
+  scale_fill_manual(values = paleta_proteinas) +
+  labs(x = "Valor de loc", y = "Frecuencia", title = "Distribución de valores de loc") +
+  theme_minimal() 
+```
+
+Podemos observar que la variable está completamente desbalanceada. Si no se maneja adecuadamente, esto podría generar problemas en la predicción, ya que la presencia de localizaciones dominantes podría llevar a los modelos a predecir únicamente estas categorías. Por ello, será necesario considerar técnicas para corregir este desequilibrio.
+
+Por otro lado, la mayoría de las proteínas se encuentran en el citoplasma y el núcleo, seguidas por las mitocondrias. Esto es coherente, ya que estas estructuras ocupan la mayor parte del espacio celular.
+
+## ANALISIS VARIABLES EXPLICACTIVAS CON VARIABLE LOCALIZACIÓN
+
+Anteriormente, hemos realizado un análisis individual de cada variable y hemos concluido que cada variable explicativa podría estar relacionada con una categoría específica de localización. Por ello, ahora llevaremos a cabo un estudio para analizar la relación entre cada variable y la variable *loc*.
+
+### mcg y loc
+
+```{r}
+ggplot(data, aes(x = loc, y = mcg, fill = loc)) +
+  geom_boxplot(alpha = 0.7) +
+  geom_jitter(width = 0.2, alpha = 0.3) +
+  labs(title = "Distribución de mcg según loc",
+       x = "Localización (loc)",
+       y = "mcg") +
+  theme_minimal() +
+  theme(legend.position = "none")+
+  scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = mcg, fill = loc)) +
+  geom_density(alpha = 0.7) +
+  facet_wrap(~loc, scales = "free_y") +
+  labs(title = "Densidad de mcg por localización",
+       x = "mcg",
+       y = "Densidad") +
+  theme_minimal()+
+  scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = mcg, fill = loc)) +
+  geom_density(alpha = 0.5) +
+  labs(title = "Distribución de densidad de mcg por loc",
+       x = "mcg",
+       y = "Densidad") +
+  theme_minimal()+
+  scale_fill_manual(values = paleta_proteinas)
+
+# ANOVA para ver si hay diferencias significativas en la media de la variable numérica entre los grupos.
+anova_result <- aov(mcg ~ loc, data = data)
+summary(anova_result)
+
+```
+
+Obseravmos que cuando la media del test de McGeorge esta sobre 0.75 suele pertenecer a el ERL, al lo extracelular o ha dos tipos de membrana, lo cual, es logico dado que los peptido señal trabajan en esas zonas. Y en el resto vemos distrubuciones normales sobre el 0.5 que no concluyen en gran información.
+
+Vemos que las distribuciones de mcg respecto de loc nos sugieren las membranas, el RE y el extracelular su media esta sobre el 0.75. El resto no sugiere demasiada información a excepcion de la vacuola que vemos una normal larga con dos posibles picos y bastante uniformemente distribuido lo que sugiere que no es una buena variable para deducir si la localización de la proteina es la vacuola.
+
+### gvh y loc
+
+```{r}
+ggplot(data, aes(x = loc, y = gvh, fill = loc)) +   
+  geom_boxplot(alpha = 0.7) +   
+  geom_jitter(width = 0.2, alpha = 0.3) +  
+  labs(title = "Distribución de gvh según loc",        
+       x = "Localización (loc)", y = "gvh") +   
+  theme_minimal() +   
+  theme(legend.position = "none")+
+  scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = gvh, fill = loc)) +
+  geom_density(alpha = 0.7) +
+  facet_wrap(~loc, scales = "free_y") +
+  labs(title = "Densidad de gvh por localización",
+       x = "gvh",
+       y = "Densidad") +
+  theme_minimal()+
+  scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = gvh, fill = loc)) +
+  geom_density(alpha = 0.5) +
+  labs(title = "Distribución de densidad de gvh por loc",
+       x = "gvh",
+       y = "Densidad") +
+  theme_minimal()+
+  scale_fill_manual(values = paleta_proteinas)
+
+# ANOVA para ver si hay diferencias significativas en la media de la variable numérica entre los grupos.
+anova_result <- aov(gvh ~ loc, data = data)
+summary(anova_result)
+```
+
+Obseravmos que cuando la media del método de Gunnar von Heijne esta sobre 0.75 suele pertenecer a el REL, al lo extracelular o a un unico tipo de membrana, lo cual, es logico dado que los peptido señal trabajan en esas zonas. Y en el resto vemos distrubuciones normales sobre el 0.5 que no concluyen en gran información, a excepcion de la ME2 que tiene valores algo más altos.
+
+Vemos que las distribuciones de mcg respecto de loc nos sugieren la membrana 1, el RE y el extracelular su media esta sobre el 0.75. El resto no sugiere demasiada información. SIn embargo observamos un doble pico en el RE pero sobre eel valor 0.5. Resultados parecido al mcg ya que ambos miden la probabilidad de ser petido señal.
+
+### alm y loc
+
+```{r}
+ggplot(data, aes(x = loc, y = alm, fill = loc)) +   
+  geom_boxplot(alpha = 0.7) +   
+  geom_jitter(width = 0.2, alpha = 0.3) +  
+  labs(title = "Distribución de alm según loc",        
+       x = "Localización (loc)", y = "alm") +   
+  theme_minimal() +   
+  theme(legend.position = "none")+
+  scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = alm, fill = loc)) +
+  geom_density(alpha = 0.7) +
+  facet_wrap(~loc, scales = "free_y") +
+  labs(title = "Densidad de alm por localización",
+       x = "alm",
+       y = "Densidad") +
+  theme_minimal()+
+  scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = alm, fill = loc)) +
+  geom_density(alpha = 0.5) +
+  labs(title = "Distribución de densidad de alm por loc",
+       x = "alm",
+       y = "Densidad") +
+  theme_minimal()+
+  scale_fill_manual(values = paleta_proteinas)
+
+anova_result <- aov(alm ~ loc, data = data)
+summary(anova_result)
+```
+
+Vemos que las probabilidades de ser transmembrana son bajas en especial para las mebranas. Vemos que en el 0.5 se situan casi todas las localizaciones en especial el RE. Y finalmente vemos que los 1s de esta se situan en el citoplasma probablemente en membranas de distintos orgánulos
+
+Observamos lo sugerido en el boxplot pero con la anomalia del triple pico de la RE diciendo que para ser RE el alm debera estar sobre unicamente tres valores (0.3, 0.5, 0.6)
+
+### mit y loc
+
+```{r}
+ggplot(data, aes(x = loc, y = mit, fill = loc)) +   
+  geom_boxplot(alpha = 0.7) +   
+  geom_jitter(width = 0.2, alpha = 0.3) +  
+  labs(title = "Distribución de mit según loc",        
+       x = "Localización (loc)", y = "mit") +   
+  theme_minimal() +   
+  theme(legend.position = "none")+
+  scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = mit, fill = loc)) +
+  geom_density(alpha = 0.7) +
+  facet_wrap(~loc, scales = "free_y") +
+  labs(title = "Densidad de mit por localización",
+       x = "mit",
+       y = "Densidad") +
+  theme_minimal()+
+  scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = mit, fill = loc)) +
+  geom_density(alpha = 0.5) +
+  labs(title = "Distribución de densidad de mit por loc",
+       x = "mit",
+       y = "Densidad") +
+  theme_minimal()+
+  scale_fill_manual(values = paleta_proteinas)
+
+anova_result <- aov(mit ~ loc, data = data)
+summary(anova_result)
+```
+
+Observamos distribuciones parecidas con medias bajas para casi todas. Excepto de logicamente la mitocondria ya que este test mide la prob. de pertenecer a la mitocondria, donde su variabilidad es muy notable, sin embargo, no tiene valores altos. Y los unico 1s pertenecen al citoplasma, supongo que se enocntaran por las caras externas de las mitocondrias que son organulos citoplasmáticos.
+
+Vemos picos en valores bajos menos en mit que se extiende sobre el eje x es decir, existe más variabilidad en dicha categoria.
+
+### erl y loc
+
+```{r}
+ggplot(data, aes(x = loc, fill = as.factor(erl))) +
+  geom_bar(position = "dodge") +  # Usa "dodge" para barras separadas
+  labs(x = "Categorías de loc", y = "Número de veces", fill = "Valor de erl") +
+  theme_minimal() +  # Tema minimalista
+  scale_fill_manual(values = c("1" = "#ff6961", "0.5" = "#52a6fa"))  
+
+
+# Filtrar el dataframe solo para erl = 1
+datos_erl_1 <- subset(data, erl == 1)
+
+# Gráfico de barras superpuestas solo para erl = 1
+ggplot(datos_erl_1, aes(x = loc, fill = as.factor(erl))) +
+  geom_bar(position = "dodge") +  
+  labs(x = "Categorías de loc", y = "Número de veces", fill = "Valor de erl") +
+  theme_minimal() +  
+  scale_fill_manual(values = c("1" = "#ff6961"))  
+
+chisq.test(table(data$loc, data$erl))
+```
+
+Observamos que cuando ERL = 1, podemos descartar directamente 5 posiciones. Sin embargo, al analizar el segundo gráfico de barras, que muestra el conteo de las localizaciones donde se encuentra una proteína con ERL = 1, notamos que, aunque en el ERL es donde más se presenta, también hay una cantidad considerable de proteínas en el núcleo y en el citoplasma. Por lo tanto, no es tan determinante afirmar que si ERL = 1, entonces la localización debe ser necesariamente ERL.
+
+### pox y loc
+
+```{r}
+ggplot(data, aes(x = loc, fill = as.factor(pox))) +
+  geom_bar(position = "dodge") + 
+  labs(x = "Categorías de loc", y = "Número de veces", fill = "Valor de pox") +
+  theme_minimal() +  
+  scale_fill_manual(values = c("0" = "#52a6fa", "0.5" = "#ff7c70" ,"0.83"= "#ff6961")) 
+
+
+# Filtrar el dataframe solo para pox = 0.5 o pox = 0.83
+datos_pox_0.5_0.83 <- subset(data, (pox == 0.5 | pox == 0.83))
+
+# Gráfico de barras superpuestas solo para pox = 0.5 o pox = 0.83
+ggplot(datos_pox_0.5_0.83, aes(x = loc, fill = as.factor(pox))) +
+  geom_bar(position = "dodge") +  
+  labs(x = "Categorías de loc", y = "Número de veces", fill = "Valor de pox") +
+  theme_minimal() +  
+  scale_fill_manual(values = c("0.5" = "#ff7c70","0.83"="#ff6961"))  
+
+chisq.test(table(data$loc, data$pox))
+```
+
+En este caso, cuando POX es diferente de 0, podemos descartar 7 variables. Además, cuando POX es igual a 0.83, es muy probable que la localización sea *loc = POX*. Sin embargo, cuando POX es 0.5, existe bastante incertidumbre entre las categorías *POX*, *mit* y *cyt*.
+
+### vac y loc
+
+```{r}
+ggplot(data, aes(x = loc, y = vac, fill = loc)) +   
+  geom_boxplot(alpha = 0.7) +   
+  geom_jitter(width = 0.2, alpha = 0.3) +  
+  labs(title = "Distribución de vac según loc",        
+       x = "Localización (loc)", y = "vac") +   
+  theme_minimal() +   
+  theme(legend.position = "none")+
+   scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = vac, fill = loc)) +
+  geom_density(alpha = 0.7) +
+  facet_wrap(~loc, scales = "free_y") +
+  labs(title = "Densidad de vac por localización",
+       x = "vac",
+       y = "Densidad") +
+  theme_minimal()+
+   scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = vac, fill = loc)) +
+  geom_density(alpha = 0.5) +
+  labs(title = "Distribución de densidad de mit por vac",
+       x = "vac",
+       y = "Densidad") +
+  theme_minimal()+
+   scale_fill_manual(values = paleta_proteinas)
+
+
+anova_result <- aov(vac ~ loc, data = data)
+summary(anova_result)
+
+```
+
+Dado que todas las medias son similares, no podemos determinar que una variable *VAC*, por ser de las más altas, deba estar necesariamente asociada a la localización *VAC*.
+
+Al observar las distribuciones, no podemos sacar conclusiones definitivas. Sin embargo, es cierto que la mayoría de las proteínas con *loc = EXC* tienen valores más bajos de *VAC*, al igual que algunas otras localizaciones (*loc = POX, NUC, CYT, ME3*, entre otras). A pesar de esto, también existen proteínas con *loc = VAC* que presentan valores más bajos de lo esperado, lo que podría indicar posibles outliers, como se puede observar en el gráfico de cajas.
+
+### nuc y loc
+
+```{r}
+ggplot(data, aes(x = loc, y = nuc, fill = loc)) +   
+  geom_boxplot(alpha = 0.7) +   
+  geom_jitter(width = 0.2, alpha = 0.3) +  
+  labs(title = "Distribución de nuc según loc",        
+       x = "Localización (loc)", y = "nuc") +   
+  theme_minimal() +   
+  theme(legend.position = "none")+
+   scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = nuc, fill = loc)) +
+  geom_density(alpha = 0.7) +
+  facet_wrap(~loc, scales = "free_y") +
+  labs(title = "Densidad de nuc por localización",
+       x = "nuc",
+       y = "Densidad") +
+  theme_minimal()+
+   scale_fill_manual(values = paleta_proteinas)
+
+ggplot(data, aes(x = nuc, fill = loc)) +
+  geom_density(alpha = 0.5) +
+  labs(title = "Distribución de densidad de mit por nuc",
+       x = "nuc",
+       y = "Densidad") +
+  theme_minimal()+
+   scale_fill_manual(values = paleta_proteinas)
+
+anova_result <- aov(nuc ~ loc, data = data)
+summary(anova_result)
+
+```
+
+En este caso, podemos obtener conclusiones más claras con esta variable. Observamos que si el valor de *NUC* es mayor que la media, es probable que la proteína se encuentre en el núcleo (aunque también hay muchos valores cercanos a la media que corresponden al núcleo). Sin embargo, es cierto que hay varios valores superiores a la media donde las proteínas están en el citoplasma, lo que genera mayor incertidumbre al momento de hacer la predicción.
+
+### ANALISIS GLOBAL DESPUES DE REALIZAR EL ANALISIS CON DE LAS VARIABLES EXPLICATIVAS
+
+Después de este proceso, observamos que cada variable está relacionada con una localización específica y que, a través de ellas, podemos realizar predicciones. Sin embargo, algunas variables son más determinantes que otras, mientras que algunas pueden generar mayor incertidumbre.
+
+También es interesante analizar no solo cómo, a partir del test de una localización, podemos relacionarla directamente con dicha localización, sino también cómo, si en un determinado test obtenemos valores muy bajos, esto podría indicar que la proteína se encuentra en otra localización específica, quizas en un lugar muy alejado de la localizacion que intenta determinar el test. Este conocimiento puede ser utilizado a nuestro favor para mejorar la precisión de las predicciones.
+
+## ANALISIS DE CORRELACONES
+
+Nuestro siguiente paso será relacionar cada variable con las demás mediante pruebas de correlación. Con esta información, más adelante podremos decidir si todas las variables son útiles o si es conveniente aplicar técnicas como el análisis de componentes principales (PCA) o el análisis factorial, entre otras.
+
+Por la naturaleza de los experimentos y los análisis previos, no esperamos una alta correlación entre las variables, excepto en aquellas que buscan determinar una misma posición. Ahora verificaremos si se cumple nuestra hipótesis.
+
+```{r,warning=FALSE, message=FALSE}
+# Calcular la matriz de correlación
+mydata <- data %>% dplyr::select(-`Sequence Name`, -loc)
+cormat <- cor(mydata) 
+cormat[lower.tri(cormat)] <- NA
+
+# Convertir la matriz en formato largo
+cormat_melted <- melt(cormat, na.rm=TRUE)
+
+p <- ggplot(cormat_melted, aes(x=Var2, y=Var1, fill=value)) + 
+  geom_tile(color="white") +
+  scale_fill_gradientn(colors = rev(paleta_graf), 
+                       limits = c(-1, 1), 
+                       name = "Pearson\nCorrelation") +
+  geom_text(aes(x=Var2,y=Var1,label=round(value, 3)),color="black",size=4) +
+  theme_minimal() +
+  theme(
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.border = element_blank(),
+    panel.background = element_blank(),
+    axis.ticks = element_blank()
+  )
+
+p
+
+# Crear el gráfico con la paleta personalizada
+ggpairs(mydata)
+
+```
+
+Observamos que las correlaciones entre todas las variables están cercanas a cero, lo que indica que están separadas y miden diferentes aspectos de las proteínas. Sin embargo, las variables mcg y gvh presentan una correlación de Pearson de 0.582, la más alta entre todas, lo cual tiene sentido, ya que ambas variables provienen de pruebas que buscan péptidos señal. A pesar de esta correlación moderada y de los resultados similares observados en el análisis univariable, esta correlación no es lo suficientemente alta como para sacar conclusiones definitivas en cuanto a la selección de variables, por lo que debemos proceder con cautela.
+
+Tras generar el gráfico general, en el que además de las correlaciones se muestran las nubes de puntos, podemos ver que la mayoría de los pares de variables no presentan una relación clara. No obstante, en el caso de las variables mcg y gvh, sí parece haber una relación lineal, lo cual tiene sentido. Además, al observar la variable nuc, notamos que cuando las demás variables están alrededor de 0.5, nuc presenta valores más altos. A continuación, analizaremos estos resultados con más detalle.
+
+```{r,warning=FALSE}
+#nubes de puntos
+
+ggplot(data, aes(x = gvh, y = mcg, color = loc)) +
+  geom_point(alpha = 0.6, size = 3) +  
+  scale_color_manual(values = paleta_proteinas) +  
+  geom_smooth(method = "lm", se = TRUE, color = "black", linetype = "dashed") +  # Agrega la recta de regresión
+  theme_minimal() + 
+  labs(title = "Relación entre gvh y mcg con recta de regresión",
+       x = "gvh",
+       y = "mcg",
+       color = "Loc") +  # Etiqueta para la leyenda
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+
+
+
+p2 <- ggplot(data, aes(x = gvh, y = nuc, color = loc)) +
+  geom_point(alpha = 0.6, size = 3) +  
+  scale_color_manual(values = paleta_proteinas) +  
+  theme_minimal() + 
+  labs(title = "gvh vs nuc", x = "gvh", y = "nuc", color = "Loc") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+p3 <- ggplot(data, aes(x = alm, y = nuc, color = loc)) +
+  geom_point(alpha = 0.6, size = 3) +  
+  scale_color_manual(values = paleta_proteinas) +  
+  theme_minimal() + 
+  labs(title = "alm vs nuc", x = "alm", y = "nuc", color = "Loc") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+
+p5 <- ggplot(data, aes(x = vac, y = nuc, color = loc)) +
+  geom_point(alpha = 0.6, size = 3) +  
+  scale_color_manual(values = paleta_proteinas) +  
+  theme_minimal() + 
+  labs(title = "vac vs nuc", x = "vac", y = "nuc", color = "Loc") +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+# Combinar los gráficos en una misma línea
+grid.arrange( p2, p3, p5, ncol = 1)
+```
+
+En el gráfico de gvh y mcg, hemos coloreado los puntos según la localización celular, y observamos que los valores más altos corresponden a proteínas que están en las membranas oi cerca, lo cual es bastante evidente. Este comportamiento refuerza la relación lineal que habíamos identificado previamente entre estas dos variables.
+
+Por otro lado, en los gráficos que incluyen la variable nuc, seleccionamos tres variables diferentes para examinar su comportamiento. Al observar las distribuciones y las relaciones entre las variables seleccionadas, confirmamos nuestra pequeña hipótesis: cuando las demás variables se encuentran alrededor del valor 0.5, la variable nuc muestra valores significativamente más altos. Esto sugiere que puede existir una relación específica entre nuc y las variables seleccionadas, la cual puede indicar un patrón subyacente en los datos (en las correlaciones la columna nuc es algo mas colorida).
+
+## PCA
+
+La técnica de Análisis de Componentes Principales (PCA, por sus siglas en inglés) es un método estadístico utilizado para reducir la dimensionalidad de un conjunto de datos, transformando las variables originales en un nuevo conjunto de variables no correlacionadas llamadas componentes principales. Estos componentes se ordenan de forma que los primeros retienen la mayor parte de la varianza presente en los datos originales. El objetivo principal del PCA es simplificar la complejidad de los datos, facilitando su visualización y análisis, especialmente cuando se trabaja con un gran número de variables correlacionadas.
+
+En nuestro caso particular, las variables presentan una baja correlación entre sí. Además, dado que cada variable está diseñada para medir aspectos diferentes o localizaciones distintas, consideramos que aplicar PCA podría no aportar una reducción significativa de la información ni una mejora sustancial en su interpretación.
+
+Sin embargo, realizaremos un análisis exploratorio utilizando PCA con el objetivo de verificar si, a pesar de la baja correlación, es posible identificar alguna estructura latente en los datos o patrones subyacentes que no fueran evidentes previamente.
+
+```{r}
+
+data.pca <- PCA(X=mydata,ncp=8,scale.unit = TRUE,
+                   graph = FALSE,axes = c(1,2))
+
+print(data.pca)
+
+eig.val <- get_eigenvalue(data.pca)
+print(eig.val)
+
+fviz_eig(data.pca,
+         addlabels = TRUE,          # Añade etiquetas con los valores
+         barfill = "#ff7c70",       # Color de las barras
+         barcolor = "black",        # Borde de las barras
+         linecolor = "#8b0000",         # Color de la línea del "codo"
+         main = "Variabilidad explicada por componente (Scree Plot)")
+
+var <- get_pca_var(data.pca)
+corrplot(var$cos2,
+         is.corr = FALSE,
+         col = c(
+                "3" ="#7cb7f8",
+                "4" = "#52a6fa",
+                "5" = "#12079e",
+                "6" = "#000048"),
+         title = "Calidad de representación (cos²) de las variables",
+         mar = c(0,0,2,0))
+
+corrplot(var$contrib,
+         is.corr = FALSE,
+         col = c(
+                "3" ="#7cb7f8",
+                "4" = "#52a6fa",
+                "5" = "#12079e",
+                "6" = "#000048"),
+         title = "Calidad de representación (contrib) de las variables",
+         mar = c(0,0,2,0))
+
+
+
+
+```
+
+Observamos que, incluso utilizando el mismo número de componentes principales que de variables originales, la variabilidad explicada por cada componente está bastante repartida. Esto es coherente con lo que esperábamos, ya que cada variable original parece estar asociada a una dimensión distinta del espacio de datos.
+
+En particular, se aprecia que la primera dimensión y la octava capturan bien la información de mcg y gvh, lo cual tiene sentido porque ambas variables intentan medir aspectos similares. También se observa un comportamiento parecido —aunque más moderado— entre algunas variables relacionadas con la membrana, que muestran cierta agrupación en torno a componentes específicos.
+
+Esto sugiere que, quizás, mediante un análisis factorial podríamos agrupar variables como mcg y gvh, e incluso alguna otra, lo que permitiría una ligera reducción de la dimensionalidad. No obstante, el beneficio sería limitado, ya que el conjunto de datos ya cuenta con una dimensionalidad relativamente baja, y la representación actual parece reflejar adecuadamente la estructura subyacente de las variables.
+
+## ANÁLISIS FACTORIAL
+
+El análisis factorial es una técnica estadística multivariante utilizada para reducir la dimensionalidad de un conjunto de variables observadas, identificando factores latentes subyacentes que explican las correlaciones entre dichas variables. Esta técnica es especialmente útil cuando se sospecha que un grupo de variables puede estar influenciado por un número más reducido de factores no observables directamente.
+
+En nuestro caso, es cierto que las correlaciones entre las distintas variables son bajas, sin embargo, es interesante observar si algun factor podra explicar la correlación entre mcg y gvh, ya que ambas miden la probabilidad de ser péptido señal a pesar de que el proceso de dicho test sea totalmente distinto
+
+No obstante, usaremos los resultados de los test de adecuación muestral (test de Bartlett e índice de KMO) para ver si es sugerente o no usar el análisis factorial a pesar de la baja correlación entre las variables.
+
+```{r}
+cor_matrix <- cor(mydata)
+cortest.bartlett(cor_matrix, n = nrow(mydata))
+KMO(cor_matrix)
+```
+
+El test de Bartlett da como resultado un \chi\^2 alto y un p-valor próximo a cero lo que indica una que se cumple la condición necesaria para un posible análisis indicando que las correlacines no son nulas. SIn embargo, los resultados de indice de adecuaciond e Kaiser-Meyer-Olkin (KMO) indican un KMO global igual a 0.58 el cual al estar en el rango de [0.5, 0.6] se considera un KMO bajo, lo que sugiere que los datos no son muy adecuados para un análisis factorial. Además, algunas variables como pox tienen un MSA de 0.45, que indica una muy baja correlación común con el resto de variables. A pesar de esto comentaremos los resultados de hacer el analisis.
+
+```{r}
+fa_result <- fa(mydata, nfactors = 2, rotate = "varimax")
+print(fa_result)
+```
+
+A pesar de haber realizado un análisis factorial con dos factores, los resultados indican que la estructura subyacente no es clara ni fuerte. Las cargas factoriales muestran que sólo unas pocas variables, como mcg y gvh, están moderadamente representadas por el primer factor 0.65 y 0.79 repectivamente. El resto de las variables tienen cargas muy bajas o ambiguas, lo que sugiere que los factores no capturan adecuadamente la varianza de las variables originales.
+
+Las comunalidades (h2) refuerzan esta observación: más de la mitad de las variables tienen una baja proporción de varianza explicada (menor al 20%), lo cual se traduce en unicidades altas. Esto significa que las variables no comparten suficiente información común como para ser representadas por un conjunto reducido de factores.
+
+La complejidad promedio también es alta, indicando que algunas variables tienen cargas repartidas entre varios factores, dificultando su interpretación.
+
+En resumen, aunque el modelo presenta buenos índices globales de ajuste (RMSEA, TLI), la estructura factorial no es útil ni interpretable, por lo cual no se recomienda continuar con este tipo de análisis para estos datos.
+
+```{r,warning=FALSE}
+corrplot(fa_result$loadings,col = unname(paleta_graf), tl.col = "black")
+scores <- as.data.frame(fa_result$scores)
+colnames(scores) <- c("Score1", "Score2")
+Cargas <- as.data.frame(as.matrix(fa_result$loadings)[, 1:2])
+Cargas$Variables <- rownames(fa_result$loadings)
+
+
+
+biplot <- ggplot() +
+  geom_point(data = scores, 
+             aes(x = Score1, y = Score2), 
+             alpha = 0.5, color = "#7cb7f8") +
+  geom_segment(data = Cargas,
+               aes(x = 0, y = 0, 
+                   xend = .data[[colnames(Cargas)[1]]] * max(abs(scores$Score1)), 
+                   yend = .data[[colnames(Cargas)[2]]] * max(abs(scores$Score2))),
+               arrow = arrow(length = unit(0.1, "inches")), 
+               color = "#8b0000") +
+  geom_text(data = Cargas,
+            aes(x = .data[[colnames(Cargas)[1]]] * max(abs(scores$Score1)), 
+                y = .data[[colnames(Cargas)[2]]] * max(abs(scores$Score2)), 
+                label = Cargas$Variables),
+            color = "black", size = 4) +
+  labs(x = "Factor 1", y = "Factor 2") +
+  theme_minimal()
+
+print(biplot)
+```
+
+El grafico de correlograma permite visualizar de forma intuitiva la intensidad de la relación de cada variable con cada factor. Se observa claramente que: gvh y mcg tienen una alta carga positiva en el Factor 1, representando una dimensión común fuerte, vac tiene una carga negativa notable en el Factor 2, lo que podría sugerir una dimensión opuesta a otras variables con carga positiva y finalmente variables como pox y erl apenas muestran color, lo que visualmente reafirma su escasa relación con los factores extraídos.
+
+Y en el biplot se representa cada individuo (punto gris) proyectado en el plano formado por los factores 1 y 2. Las flechas rojas indican la dirección y magnitud de cada variable en ese espacio. Las variables mcg y gvh apuntan en direcciones similares, reflejando su asociación, alm, vac y mit apuntan en direcciones diferentes, indicando que capturan dimensiones distintas del comportamiento de las proteínas y pox y erl tienen vectores casi nulos, apoyando que no están bien representadas en el espacio factorial actual.
+
+Antes de interpretar los resultados y como conlusión, es importante destacar que este análisis factorial no debe tomarse como una base sólida para extraer conclusiones definitivas, ya que el índice KMO (Kaiser-Meyer-Olkin) obtenido fue demasiado bajo, lo que indica una poca adecuación de los datos para este tipo de análisis. En términos prácticos, esto significa que las correlaciones entre las variables no son lo suficientemente fuertes ni consistentes como para justificar la existencia de factores latentes subyacentes.
+
+A pesar de ello, al aplicar un modelo factorial con dos factores, se observaron algunos patrones: Las variables mcg y gvh presentaron cargas elevadas en el primer factor, lo que sugiere una posible relación entre ambas con una dimensión común. Por otro lado, variables como vac, alm o mit mostraron cargas más moderadas o repartidas entre ambos factores, y otras como pox o erl prácticamente no cargaron en ninguno, confirmando su escasa vinculación con la estructura factorial propuesta.
+
+## PREDICCIONES PARA LA CLASIFICACION
+
+Después de realizar un análisis y visualización exploratoria de los datos, procederemos a implementar modelos de clasificación capaces de predecir la localización de una proteína a partir de las variables explicativas.
+
+Dado el comportamiento observado en los datos, consideramos que modelos como SVM (Máquinas de Vectores de Soporte) y el Análisis Discriminante podrían ser apropiados. Probaremos algunos enfoques de aprendizaje no supervisado, como algoritmos de clustering y agrupamiento jerárquico, con el objetivo de explorar posibles patrones o estructuras latentes en los datos.
+
+También tomaremos en cuenta los resultados obtenidos en el experimento previo, en el cual se entrenaron modelos sobre el conjunto de datos, específicamente un Árbol de Decisión Binario y un Clasificador Bayesiano. Sin embargo, nuestro objetivo será mejorar la precisión, ya que consideramos que la obtenida en ese experimento (55%) es demasiado baja para las necesidades del proyecto.
+
+Antes de aplicar cada tipo de modelo, analizaremos sus ventajas e inconvenientes en función de cómo se comportan nuestros datos, y seleccionaremos los algoritmos más adecuados dentro de cada categoría.
+
+### ELECCION DE LA DISTANCIA
+
+Elegir una buena distancia a la hora de clasificar es clave, así que antes de realizar la clasificación, debemos analizar qué distancia utilizar en nuestros datos. Para comenzar, tenemos que tener en cuenta que, aunque dos de nuestras variables explicativas las hemos tratado como categóricas, en realidad también son numéricas, ya que en el experimento también se clasificaron como porcentajes (como ya hemos explicado con más detalle antes). Por esto, vamos a considerar que todas nuestras variables son numéricas.
+
+Además, dado que todas nuestras variables representan porcentajes, podemos decir que ya están normalizadas entre 0 y 1. Por otro lado, hemos observado que las variables no están muy correlacionadas, por lo que podemos descartar distancias como la de Mahalanobis (que es útil cuando hay correlación entre las variables, ya que considera las correlaciones). En nuestro caso, solo hay dos variables con una correlación alta, y esto podría hacer que se dividan en dos clústeres: uno formado por esas dos variables, y otro con las demás.
+
+También descartaremos distancias que miden la dirección, ya que no es lo que necesitamos en este caso.
+
+Por lo tanto, las opciones que nos quedan son: la distancia euclidiana, que es la más simple y podría encajar bien con nuestros datos; la distancia de Minkowski, que es una generalización de la euclidiana y permite jugar con el parámetro *p* para dar más o menos peso a las diferencias grandes; y, por último, una distancia que creemos que podría ser útil, la distancia de Canberra, que es muy sensible a las pequeñas diferencias y, dado que nuestros datos están entre 0 y 1 y son muy similares entre sí, podría ser de utilidad.
+
+Concluimos que utilizaremos la distancia euclidie (Minkowski con *p* = 1, ya que cuanto mayor es el valor de *p*, menos sensible es a las diferencias pequeñas) porque es la más simple y se adapta bien a nuestros datos. Además, también utilizaremos la distancia de Canberra por la misma razón: su alta sensibilidad a las pequeñas diferencias, lo cual es útil dado que nuestros datos están normalizados entre 0 y 1 y son muy similares entre sí.
+
+### ANALISIS CLUSTER
+
+El análisis de clústeres es una técnica de aprendizaje no supervisado que tiene como objetivo agrupar objetos en clústeres o grupos de manera que los elementos dentro de un mismo clúster sean lo más similares posible entre sí, mientras que los elementos de diferentes clústeres sean lo más diferentes posible. Existen varias formas de realizar un análisis de clústeres, y se pueden dividir en diferentes tipos según la metodología utilizada y la estructura que se busca encontrar en los datos.
+
+```{r}
+hopkins(mydata)
+```
+
+El test de Hopkins es una prueba estadística que se utiliza para evaluar la tendencia de un conjunto de datos a tener una estructura agrupada (clusterizada). Si los datos tienen una estructura clara de grupos o clústeres, el valor del test de Hopkins será cercano a 1.
+
+#### METODOS PARTICIONALES (NO JERARQUICOS)
+
+Este enfoque busca dividir los datos en un número predefinido de clústeres, con el objetivo de minimizar la variabilidad dentro de cada clúster. Vamos a considerar tres métodos diferentes: el método K-means, el método PAM y el método CLARA.
+
+El método K-means es el más simple, mientras que el método PAM es más robusto frente a outliers. Aunque el K-means podría ser más eficiente en términos de tiempo, podríamos tener problemas si el conjunto de datos fuera muy grande. Sin embargo, como no es nuestro caso, creemos que la mejor opción es utilizar el método PAM. Además, con el método PAM podemos emplear diferentes distancias, mientras que con el K-means solo se puede usar la distancia euclidea. Finalmente, descartamos el método CLARA, ya que se utiliza principalmente como alternativa cuando el conjunto de datos es muy grande, dado que trabaja con submuestras aleatorias.
+
+```{r}
+
+fviz_nbclust(x = mydata, FUNcluster = pam, method = "wss", k.max = 13, diss = get_dist(mydata,method = "euclidean"))
+```
+
+Observamos que, según el criterio del codo, que consiste en repetir el análisis aumentando el número de grupos y observar la varianza intragrupo, el número óptimo de clústeres es 8. Esto puede tener sentido, ya que aunque contamos con 10 clases en nuestro conjunto de datos, algunas de ellas podrían agruparse, como es el caso de ME1, ME2 y ME3. Aún no sabemos cómo se agrupan exactamente; esta es solo una hipótesis.
+
+Si los clústeres se corresponden bien con las clases reales, podríamos plantearnos modificar el diseño del experimento, considerando menos clases. Por ejemplo, podríamos agrupar varias clases en una categoría más general, como un único grupo "MA".
+
+Por ello, vamos a realizar el análisis de clúster tanto con 8 grupos (según el criterio del codo) como con 10 grupos (correspondientes al número original de clases) para poder comparar los resultados.
+
+```{r}
+#EUCLIDEA
+
+#PAM
+pam_clusters <- pam(x = mydata, k = 8, metric = "euclidean")
+
+fviz_silhouette(sil.obj = pam_clusters, print.summary = TRUE, palette = "paleta_proteinas", ggtheme = theme_classic())
+
+#K-MEANS
+km_clusters <- eclust(x = mydata, FUNcluster = "kmeans", k = 8, seed = 123, hc_metric = "euclidean",nstart = 50, graph = FALSE)
+
+fviz_silhouette(sil.obj = km_clusters, print.summary = TRUE, palette = "paleta_proteinas", ggtheme = theme_classic())
+
+#CAMBERRA
+
+# Calcular la matriz de distancias Canberra
+dist_canberra <- dist(mydata, method = "canberra")
+
+#PAM
+pam_clusters_c <- pam(x = dist_canberra, k = 8, diss = TRUE)
+
+fviz_silhouette(sil.obj = pam_clusters_c,print.summary = TRUE,palette ="paleta_proteinas",ggtheme = theme_classic())
+
+#K-MEANS
+km_clusters_c <- eclust(x = dist_canberra, FUNcluster = "kmeans", k = 8,  seed = 123, graph = FALSE)
+
+fviz_silhouette(sil.obj = km_clusters_c,print.summary = TRUE,palette = "paleta_proteinas",ggtheme = theme_classic())
+
+```
+
+Vemos que el clustering no ofrece resultados especialmente buenos. Para empezar, observamos que la distancia de Canberra funciona de manera diferente a lo que esperábamos, por lo que continuaremos utilizando la distancia euclídea, que además de ofrecer mejores resultados, es más simple y fácil de interpretar.
+
+Por otro lado, el método k-means proporciona resultados ligeramente mejores que el método PAM. Por ello, optaremos por utilizar k-means.
+
+Aun así, los resultados obtenidos no son del todo satisfactorios ni especialmente útiles. Sin embargo, hemos identificado una peculiaridad interesante: tanto con PAM como con k-means, hay un clúster que se diferencia notablemente del resto. Esto podría ser útil para analizar qué tipo de instancias forman parte de ese clúster. Procederemos a investigar este aspecto con mayor detalle.
+
+```{r}
+# Añadir la asignación de clúster como una nueva columna en el data frame original
+mydata_clusters <- cbind(data, Cluster = km_clusters$cluster)
+
+# Mostrar la tabla ordenada por número de clúster
+mydata_clusters <- mydata_clusters[order(mydata_clusters$Cluster), ]
+print(mydata_clusters)
+
+cluster_4 <- mydata_clusters[mydata_clusters$Cluster == 4, ]
+print(cluster_4)
+
+# Crear una tabla vacía para almacenar los resultados
+percentage_table <- data.frame()
+
+# Calcular el porcentaje de cada valor de 'loc' en cada clúster
+for (clust in unique(mydata_clusters$Cluster)) {
+  # Filtrar instancias de un clúster específico
+  cluster_data <- mydata_clusters[mydata_clusters$Cluster == clust, ]
+  
+  # Contar las ocurrencias de cada valor de 'loc' dentro del clúster
+  loc_counts <- table(cluster_data$loc)
+  
+  # Calcular el porcentaje para cada valor de 'loc'
+  loc_percentages <- loc_counts / sum(loc_counts) * 100
+  
+  # Crear un data frame para ese clúster
+  cluster_percentage <- data.frame(
+    Cluster = clust,
+    Loc_Value = names(loc_percentages),
+    Percentage = loc_percentages
+  )
+  
+  # Añadir este data frame a la tabla general
+  percentage_table <- rbind(percentage_table, cluster_percentage)
+}
+
+# Mostrar la tabla de porcentajes
+print(percentage_table)
+
+
+
+
+
+```
+
+Vemos que en el clúster 4 no hay proteínas que se localicen en una única posición. Solo hay muchas proteínas que se localizan en el núcleo, y por eso este clúster tiene un rendimiento tan bueno. Sin embargo, al analizar los clústeres más de cerca, nos damos cuenta de que cada clúster contiene proteínas que se localizan en múltiples sitios dentro de la célula, lo que indica que, si bien el método de clustering puede ser útil, no es el mejor para clasificarlas de manera precisa.
+
+A pesar de eso, tras revisar la tercera tabla que muestra los porcentajes de cada localización en cada clúster, encontramos resultados bastante interesantes. Como mencionamos al principio de este análisis, es difícil determinar con precisión en qué posición exacta se encuentra una proteína, ya que las proteínas dentro de la célula tienden a moverse dependiendo de la función que desempeñan. Al aplicar el clustering, lo que estamos observando realmente es cómo las proteínas se agrupan de forma natural.
+
+Si analizamos el clúster número 1, vemos que agrupa las proteínas que se localizan principalmente en la zona externa de la célula. Los clústeres 3, 6 y 8 parecen agrupar las proteínas que se mueven principalmente por el núcleo y el citoplasma. Los clústeres 2 y 5 corresponden a las proteínas que se desplazan por las mitocondrias y el citoplasma. Finalmente, el clúster 4 parece agrupar las proteínas que se localizan en los peroxisomas y las mitocondrias.
+
+Es cierto que algunas proteínas que se localizan en las vacuolas y el retículo endoplásmico no están representadas de manera destacada en ningún clúster en particular, lo que sugiere que tal vez deberíamos reconsiderar la forma en que estamos agrupando las proteínas. De hecho, podríamos reducir el número de clústeres a unos 4 o 5 si seguimos esta lógica de agrupación basada en las localizaciones funcionales de las proteínas.
+
+Además, es importante tener en cuenta que las clases de localización no están equilibradas: algunas localizaciones celulares tienen muchas más proteínas que otras. Esto genera un desbalance que puede hacer que los porcentajes dentro de cada clúster sean engañosos, ya que un valor elevado podría deberse simplemente a que hay muchas más instancias de esa clase en el conjunto de datos. Por ello, sería conveniente ajustar los porcentajes aplicando algún tipo de ponderación o normalización que tenga en cuenta el tamaño total de cada clase. De este modo, podríamos interpretar mejor la representatividad real de cada localización dentro de los clústeres y evitar conclusiones sesgadas por el desbalance de clases.
+
+#### METODOS JERARQUICOS
+
+Una vez observado metodos de clustering tradicionales, pasamos a probar los métodos jerárquicos, en concreto: AGNES, empieza considerando cada observación como su propio clúster y va fusionando progresivamente los pares de clústeres más cercanos hasta formar un único grupo. DIANA hace lo opuesto a AGNES: comienza con todos los datos en un único clúster y los va dividiendo iterativamente hasta formar múltiples grupos más pequeños.
+
+Sin embargo, antes de comenzar los metodos jerarquicos veremos cual es el número optimo de cluster donde cortar los arboles.
+
+```{r}
+fviz_nbclust(mydata, FUN = hcut, method = "wss", k.max = 13)
+```
+
+Dada la gráfica resultante, podriamos deducir por la regla del codo que el numero optimo de clusters donde cortar el arbol son 5, ya que a partir de este la disminución comienza a ser menos significativa. En principio, a pesar de que en loc tengamos 10 salidas, 5 clusters pueden tener sentido si se agrupan dependiendo zonas de trabajo de la célula.
+
+Ahora emplearemos el metodo AGNES (Agglomerative Nesting) usando el metodo Ward que minimiza la varianza dentro de un cluster y prioriza que la proteinas dentro de dicho cluster tengan una localización funcional comun en nuestro caso.
+
+```{r}
+hc_euclidea_Ward <- hclust(d = dist(x = mydata, method = "euclidean"), method = "ward.D2")
+hc_euclidea_Ward_agnes <- agnes(x = dist(x = mydata, method = "euclidean"), method = "ward")
+grupos_hclust <- cutree(hc_euclidea_Ward, k = 5)
+
+fviz_dend(x = hc_euclidea_Ward, k = 5, cex = 0.6) + geom_hline(yintercept = 5.5,
+    linetype = "dashed") + labs(title = "Herarchical clustering", subtitle = "Distancia euclídea, Lincage Ward, K=5")
+
+fviz_silhouette(sil.obj =  silhouette(grupos_hclust,  dist(mydata, method = "euclidean")),print.summary = TRUE,palette = "paleta_proteinas",ggtheme = theme_classic())
+```
+
+Antes de comparar los resultados y ver posibles coincidencias con la variable loc, vamos a hacer el metodo divisorio de DIANA(DIvisive ANAlysis Clustering) donde unicamente se elige la distancia que seguira siendo la euclidea.
+
+```{r}
+hc_diana <- diana(mydata, metric = "euclidean")
+diana_groups <- cutree(as.hclust(hc_diana), k = 5)
+
+fviz_dend(x = hc_diana, k = 5, cex = 0.6) + geom_hline(yintercept = 3.5, linetype = "dashed") +
+    labs(title = "Herarchical clustering con DIANA", subtitle = "Distancia euclídea, K=5")
+
+fviz_silhouette(sil.obj =  silhouette(diana_groups,  dist(mydata, method = "euclidean")),print.summary = TRUE,palette = "paleta_proteinas",ggtheme = theme_classic())
+
+```
+
+Los resultados obtenidos con AGNES muestran una agrupación bastante equilibrada, sin ser unos resultados ideales. Aunque el cluster más grande tenía una silueta algo baja, varios clusters más pequeños presentaban valores de silueta altos, lo que indica que estaban bien definidos y claramente separados del resto. En general, los grupos generados muestran una estructura razonablemente coherente y sin presencia de outliers evidentes.
+
+En cambio, el método DIANA muestra resultados mucho menos satisfactorios. A pesar de que el cluster 5 tiene una silueta muy alta, este solo incluía tres observaciones, lo que probablemente representa un grupo de outliers más que una agrupación significativa. Además, se han generado clusters con tamaños muy pequeños, incluso uno con una única observación, y la mayoría de los clusters grandes muestran siluetas bajas. Por tanto, se concluye que AGNES, con enlace Ward, es la opción más adecuada en este caso, ya que proporciona una segmentación más clara, equilibrada y útil desde el punto de vista interpretativo. Aunque el DIANA nos puede servir para detectar outliers.
+
+Por eso compararemos los cluster obtenidos en AGNES con las localizaciones para obtener conclusiones claras.
+
+```{r}
+# Añadir la asignación de clúster como una nueva columna en el data frame original
+mydata_clusters_jerarquico <- cbind(data, Cluster = grupos_hclust)
+
+# Mostrar la tabla ordenada por número de clúster
+mydata_clusters_jerarquico <- mydata_clusters_jerarquico[order(mydata_clusters_jerarquico$Cluster), ]
+print(mydata_clusters_jerarquico)
+
+# Crear una tabla vacía para almacenar los resultados
+percentage_table_jerarquico <- data.frame()
+
+# Calcular el porcentaje de cada valor de 'loc' en cada clúster
+for (clust in unique(mydata_clusters_jerarquico$Cluster)) {
+  # Filtrar instancias de un clúster específico
+  cluster_data <- mydata_clusters_jerarquico[mydata_clusters_jerarquico$Cluster == clust, ]
+  
+  # Comprobar si hay datos en la columna 'loc' antes de continuar
+  if (nrow(cluster_data) > 0 && "loc" %in% colnames(cluster_data)) {
+    # Contar las ocurrencias de cada valor de 'loc' dentro del clúster
+    loc_counts <- table(cluster_data$loc)
+    
+    # Calcular el porcentaje para cada valor de 'loc'
+    loc_percentages <- loc_counts / sum(loc_counts) * 100
+    
+    # Crear un data frame para ese clúster
+    cluster_percentage <- data.frame(
+      Cluster = clust,
+      Loc_Value = names(loc_percentages),
+      Percentage = as.numeric(loc_percentages)
+    )
+    
+    # Añadir este data frame a la tabla general
+    percentage_table_jerarquico <- rbind(percentage_table_jerarquico, cluster_percentage)
+  }
+}
+
+# Mostrar la tabla de porcentajes
+print(percentage_table_jerarquico)
+
+```
+
+Los resultados muestran patrones distintos en la localización celular de proteínas en los diferentes clústeres. El clúster 1 destaca por una alta presencia de CYT (Citoplasma/Citosol), seguido de MIT (Mitocondria) y NUC (Núcleo). El clúster 2 tiene una dominancia de MIT, con un porcentaje significativo de CYT y NUC parecido al cluster 1 pero con distintos porcentajes. En el clúster 3, POX (Peroxisomas) predomina, representando más del 70% de las instancias. El clúster 4 se caracteriza principalmente por CYT y NUC leugo podrán ser proteinas que trabajan en el nucleo y alrededores. Finalmente, el clúster 5 presenta una mezcla notable de CYT, ME1, ME2 y EXC, luego proteinas que trabajan por las membranas. En general, CYT es común en varios clústeres ya que rodea todo organulo, pero cada uno refleja una concentración única de localizaciones celulares, lo que sugiere diferentes patrones de distribución de proteínas según su función celular.
+
+```{r}
+fviz_cluster(list(data = mydata, cluster = grupos_hclust))
+```
+
+Sin embargo si nos fijamos unicamente en parametros matematicos como la silueta la siguiente funcion nos da que el nuemro optimo de clusters son 3. Asi que vamos a hacer una pequeña interpretacion.
+
+```{r}
+nb <- NbClust(mydata, distance = "euclidean", min.nc = 2, max.nc = 10, method = "ward.D2")
+print(nb$Best.nc)  # Número óptimo de clústeres
+```
+
+```{r}
+hc_euclidea_Ward <- hclust(d = dist(x = mydata, method = "euclidean"), method = "ward.D2")
+hc_euclidea_Ward_agnes <- agnes(x = dist(x = mydata, method = "euclidean"), method = "ward")
+grupos_hclust_3cluster <- cutree(hc_euclidea_Ward, k = 3)
+
+fviz_dend(x = hc_euclidea_Ward, k = 3, cex = 0.6) + geom_hline(yintercept = 2.5,
+    linetype = "dashed") + labs(title = "Herarchical clustering", subtitle = "Distancia euclídea, Lincage Ward, K=3")
+
+fviz_silhouette(sil.obj =  silhouette(grupos_hclust_3cluster,  dist(mydata, method = "euclidean")),print.summary = TRUE,palette = "paleta_proteinas",ggtheme = theme_classic())
+fviz_cluster(list(data = mydata, cluster = grupos_hclust_3cluster))
+```
+
+```{r}
+# Añadir la asignación de clúster como una nueva columna en el data frame original
+mydata_clusters_jerarquico_3cluster <- cbind(data, Cluster = grupos_hclust_3cluster)
+
+# Mostrar la tabla ordenada por número de clúster
+mydata_clusters_jerarquico_3cluster <- mydata_clusters_jerarquico_3cluster[order(mydata_clusters_jerarquico_3cluster$Cluster), ]
+print(mydata_clusters_jerarquico_3cluster)
+
+# Crear una tabla vacía para almacenar los resultados
+percentage_table_jerarquico_3cluster <- data.frame()
+
+# Calcular el porcentaje de cada valor de 'loc' en cada clúster
+for (clust in unique(mydata_clusters_jerarquico_3cluster$Cluster)) {
+  # Filtrar instancias de un clúster específico
+  cluster_data <- mydata_clusters_jerarquico_3cluster[mydata_clusters_jerarquico_3cluster$Cluster == clust, ]
+  
+  # Comprobar si hay datos en la columna 'loc' antes de continuar
+  if (nrow(cluster_data) > 0 && "loc" %in% colnames(cluster_data)) {
+    # Contar las ocurrencias de cada valor de 'loc' dentro del clúster
+    loc_counts <- table(cluster_data$loc)
+    
+    # Calcular el porcentaje para cada valor de 'loc'
+    loc_percentages <- loc_counts / sum(loc_counts) * 100
+    
+    # Crear un data frame para ese clúster
+    cluster_percentage <- data.frame(
+      Cluster = clust,
+      Loc_Value = names(loc_percentages),
+      Percentage = as.numeric(loc_percentages)
+    )
+    
+    # Añadir este data frame a la tabla general
+    percentage_table_jerarquico_3cluster <- rbind(percentage_table_jerarquico_3cluster, cluster_percentage)
+  }
+}
+
+# Mostrar la tabla de porcentajes
+print(percentage_table_jerarquico_3cluster)
+
+```
+
+Usando tres clusters obtenemos una mejor silueta (sin tampoco ser perfecta) Y viendo el punto de vista biológico el Clúster 1 presenta una alta proporción de proteínas localizadas en el citoplasma (CYT) (36.9%) y el núcleo (NUC) (34.3%), además de una presencia notable en ME3 (13.4%) y mitocondrias (MIT) (9.8%), lo que sugiere una distribución intracelular diversa pero concentrada en funciones nucleares y citoplasmáticas. El Clúster 2 se caracteriza principalmente por una fuerte presencia en mitocondrias (61.4%), con proporciones moderadas en citoplasma (15.7%) y núcleo (15.2%), lo que indica un grupo de proteínas fuertemente asociadas al metabolismo energético y funciones mitocondriales. Por último, el Clúster 3 muestra una distribución distinta, con gran concentración en ME1 (30.1%), ME2 (25%), y EXC (19.9%), apuntando a proteínas involucradas en rutas metabólicas especializadas o secreción, además de una baja representación en el citoplasma y núcleo. Esta separación en tres clústeres proporciona una segmentación biológicamente coherente sin embargo, la de 5 cluster nos proporciona funciones más dispares como un cluster formado en gran parte por peroxisomas.
+
+#### OTROS
+
+Como último metodo de cluster usaremos el algoritmo DBSCAM que conjunto de vecinosde al menos el parametro minpoints en un radio de epsilon y los puntos aislados los marca como ruido.
+
+```{r}
+dbscan::kNNdistplot(mydata, k = 4)
+
+```
+
+Por la regla del codo se elige un epsilon entorno a 0.18
+
+```{r}
+# DBSCAN con epsilon = 0.18 y minPts = 4
+dbscan_cluster <- fpc::dbscan(data = mydata, eps = 0.18, MinPts = 4)
+
+# Resultados de la asignación
+head(dbscan_cluster$cluster)
+
+# Visualización
+fviz_cluster(object = dbscan_cluster, data = mydata, stand = FALSE, geom = "point",
+    ellipse = FALSE, show.clust.cent = FALSE, pallete = "jco") + theme_bw() + theme(legend.position = "bottom")
+
+
+fviz_silhouette(sil.obj =  silhouette(dbscan_cluster$cluster,  dist(mydata, method = "euclidean")),print.summary = TRUE,palette = "paleta_proteinas",ggtheme = theme_classic())
+```
+
+El primer cluster son el ruido y es por eso que su silueta es negativa. Y luego el algoritmo agrupa los datos en 3 cluster, el primero que coge la grandisima mayoria de los datos y luego dos clusters muy pequeños.
+
+```{r}
+# Añadir la asignación de clúster como una nueva columna en el data frame original
+mydata_clusters_dbscam <- cbind(data, Cluster = dbscan_cluster$cluster)
+
+# Mostrar la tabla ordenada por número de clúster
+mydata_clusters_dbscam <- mydata_clusters_dbscam[order(mydata_clusters_dbscam$Cluster), ]
+print(mydata_clusters_dbscam)
+
+# Crear una tabla vacía para almacenar los resultados
+percentage_table_dbscam <- data.frame()
+
+# Calcular el porcentaje de cada valor de 'loc' en cada clúster
+for (clust in unique(mydata_clusters_dbscam$Cluster)) {
+  # Filtrar instancias de un clúster específico
+  cluster_data <- mydata_clusters_dbscam[mydata_clusters_dbscam$Cluster == clust, ]
+  
+  # Comprobar si hay datos en la columna 'loc' antes de continuar
+  if (nrow(cluster_data) > 0 && "loc" %in% colnames(cluster_data)) {
+    # Contar las ocurrencias de cada valor de 'loc' dentro del clúster
+    loc_counts <- table(cluster_data$loc)
+    
+    # Calcular el porcentaje para cada valor de 'loc'
+    loc_percentages <- loc_counts / sum(loc_counts) * 100
+    
+    # Crear un data frame para ese clúster
+    cluster_percentage <- data.frame(
+      Cluster = clust,
+      Loc_Value = names(loc_percentages),
+      Percentage = as.numeric(loc_percentages)
+    )
+    
+    # Añadir este data frame a la tabla general
+    percentage_table_dbscam <- rbind(percentage_table_dbscam, cluster_percentage)
+  }
+}
+
+# Mostrar la tabla de porcentajes
+print(percentage_table_dbscam)
+
+```
+
+A nivel de localización proteica destacar que el cluster 2 es formado unicamente por peroxisomas, mientras el tercero por proteinas que podrian tener localización funcional en las membranas.
+
+En resumen, a pesar de ser un mal clustering los resultados son interesantes para tomar conclusiones acerca de proteinas especialmente en los peroxisomas.
+
+### ANALISIS DISCRIMINANTE
+
+Después de realizar el análisis de clustering, vamos a centrarnos en seguir estudiando y clasificando nuestro conjunto de datos según los requerimientos, utilizando 10 localizaciones estáticas. Para ello, emplearemos métodos de aprendizaje supervisado. El primero de estos métodos será el análisis discriminante.
+
+Los metodos de analisis discriminante se utilizan para clasificar datos en distintas clases, basándose en la idea de que las clases se pueden diferenciar por sus distribuciones estadísticas. Todos estos métodos pueden manejar problemas con múltiples clases y buscan encontrar las fronteras que mejor separan los grupos de datos según sus características.
+
+Los metodos que voy a considerar son los siguientes: LDA, QDA, RDA, MDA y FDA. LDA y QDA asumen que los datos dentro de cada clase siguen una distribución normal, pero LDA requiere que todas las clases tengan la misma matriz de covarianza (lo que lleva a fronteras lineales), mientras que QDA permite que cada clase tenga su propia matriz de covarianza (resultando en fronteras cuadráticas). RDA suaviza esta distinción, combinando características de LDA y QDA mediante regularización, lo que es útil cuando los datos son limitados. MDA extiende la idea permitiendo que cada clase sea modelada por una mezcla de distribuciones normales, lo que le da flexibilidad para capturar estructuras más complejas, mientras que FDA se aleja de suposiciones lineales y usa modelos no lineales para construir fronteras de decisión más flexibles.
+
+Antes de empezar a construir los modelos vamos a ver si las distribuciones de las diferentes clases cumplen la normalidad. Tambien veremos sus matrices de covarianza.
+
+```{r}
+
+#NORMALIDAD
+
+# Eliminamos la primera columna (identificador) y derretimos el dataframe
+datos_tidy <- data %>% dplyr::select(-c(`Sequence Name`, erl, pox)) %>% melt(value.name = "valor")
+
+# Aplicamos el test de Shapiro por cada combinación de 'loc' y 'variable'
+kable(datos_tidy %>%group_by(loc, variable) %>% summarise(p_value_Shapiro.test = shapiro.test(valor)$p.value))
+
+#HOMOGENIEDAD DE MATRICES DE COVARIANZAS
+
+boxM(data = mydata, grouping = data$loc)
+
+```
+
+Observamos que, aunque en la mayoría de los grupos se cumple la normalidad, en varios de ellos no se puede asumir. Además, al realizar el test de homogeneidad, no podemos asegurar la igualdad de las matrices de covarianza entre los grupos, es decir, no se cumple la homogeneidad de covarianzas.
+
+Por esta razón, no podemos utilizar los métodos LDA ni FDA. QDA podría aplicarse, pero la falta de normalidad en los grupos lo debilita. También es posible probar RDA, ya que ofrece cierta flexibilidad. Sin embargo, la opción más adecuada en nuestro caso es MDA, ya que no requiere ninguna de estas condiciones y presenta una gran flexibilidad.
+
+```{r}
+# Tratar columnas como categóricas
+data_cat <- data
+data_cat$loc <- as.factor(data_cat$loc)
+
+# Particiones
+training.samples <- createDataPartition(data_cat$loc, p = 0.8, list = FALSE)
+train.data <- data_cat[training.samples, ]
+test.data <- data_cat[-training.samples, ]
+
+# Preprocesamiento
+preproc.param <- preProcess(train.data, method = c("center", "scale"))
+train.transformed <- predict(preproc.param, train.data)
+test.transformed <- predict(preproc.param, test.data)
+
+# Asegurar que 'loc' tenga los mismos niveles
+test.transformed$loc <- factor(test.transformed$loc, levels = levels(train.transformed$loc))
+
+
+#Eliminar columnas categóricas
+cols_to_remove <- c("Sequence Name", "erl", "pox")
+
+train.transformed <- train.transformed[, !(names(train.transformed) %in% cols_to_remove)]
+test.transformed <- test.transformed[, !(names(test.transformed) %in% cols_to_remove)]
+
+# Entrenar modelo
+model <- mda(loc ~ ., data = train.transformed)
+
+# Hacer predicciones sobre test
+predicted.classes <- predict(model, newdata = test.transformed)
+
+# Calcular accuracy
+accuracy <- mean(predicted.classes == test.transformed$loc)
+cat("Accuracy del modelo en test:", round(accuracy * 100, 2), "%\n")
+
+# Matriz de confusión
+confusionMatrix(predicted.classes, test.transformed$loc)
+
+
+
+
+
+
+
+
+```
+
+El modelo ha obtenido un accuracy global del 58.36%, que es ligeramente superior al alcanzado en el experimento original (55%). Además, se observa que hay clases que se clasifican razonablemente bien, como ME3, EXC y ME1, mientras que otras, como ERL, POX y VAC, presentan un rendimiento muy deficiente.
+
+Este comportamiento probablemente se deba a un desbalanceo en las clases, lo que sugiere que sería necesario aplicar técnicas de balanceo si se quisiera utilizar este modelo de forma más efectiva para la predicción.
+
+Sin embargo, por el momento no profundizaremos más en este enfoque, ya que consideramos que, incluso aplicando un balanceo de clases, este modelo no sería la mejor estrategia para continuar con la investigación.
+
+### SVM
+
+El ultimo paso es la aplicación del Support Vector Machine (SVM) es un modelo de aprendizaje supervisado (util para nuestros datos con variable salida) utilizado en nuestro caso para clasificación. Su objetivo es encontrar el hiperplano óptimo que separa las diferentes clases de datos en un espacio de características de manera que la distancia entre los puntos más cercanos de cada clase (los vectores de soporte) y el hiperplano sea máxima. En el caso de SVM, el algoritmo no solo busca la separación lineal de los datos, sino que también se puede adaptar a casos no lineales mediante el uso de núcleos. En este caso, se ha elegido el kernel radial (RBF) debido a su capacidad para manejar datos no lineales al transformar el espacio de características en un espacio de mayor dimensión, donde las clases pueden ser separadas de manera lineal. Este kernel es ampliamente utilizado debido a su flexibilidad y eficiencia en una gran variedad de problemas.
+
+```{r}
+dataSVM <- data %>% dplyr::select(-`Sequence Name`)  
+dataSVM$loc <- as.factor(dataSVM$loc)
+training.samples <- dataSVM$loc %>%
+  createDataPartition(p = 0.7, list = FALSE)
+train.data <- dataSVM[training.samples, ]
+test.data <- dataSVM[-training.samples, ]
+
+svm_cv <- tune("svm", loc ~., data = train.data, kernel = "radial", ranges = list(cost = c(0.001,0.01, 0.1, 1, 5, 10, 20)))
+svm_cv$best.parameters
+modelo_svm_rbf <- svm_cv$best.model
+
+# Predicciones
+pred <- predict(modelo_svm_rbf, test.data)
+
+# Precisión
+mean(pred == test.data$loc)
+
+# Matriz de confusión
+table(Pred = pred, Real = test.data$loc)
+```
+
+En cuanto al parámetro de coste (C), el valor óptimo encontrado en la búsqueda de hiperparámetros es 1, lo cual indica que este valor proporciona el mejor equilibrio entre la complejidad del modelo y la capacidad de generalización.
+
+Desde una perspectiva biológica, el modelo SVM está intentando clasificar proteínas en función de su localización celular dado diferentes compartimentos celulares. La matriz de confusión muestra cómo el modelo ha asignado correctamente o incorrectamente las proteínas a sus respectivas clases de localización. Por ejemplo, el modelo ha hecho predicciones correctas en clases como "CYT" y "NUC", lo que sugiere que las proteínas en estos compartimentos tienen características que permiten una distinción clara y confiable. Sin embargo, algunas clases, como "ME3" y "POX", muestran un mayor número de predicciones incorrectas, lo que podría indicar que estas proteínas comparten características similares con otras clases, dificultando su clasificación precisa.
+
+En cuanto a los resultados, los errores de clasificación, como los falsos positivos y falsos negativos, pueden reflejar que algunas proteínas en clases con características bioquímicas o estructurales similares se clasifican erróneamente. Finalmente, comentar que el porcentaje no es malo dado estudios previos con estos mismos datos (foto adjuntada)
+
+![](images/clipboard-2707460461.png){width="579"}
+
+En resumen, es un reto localizar las proteinas puesto que estan tienen funciones en diferentes areas o zonas de la celula lo que sugiere un estudio de zonas más que de organulos.
+
+## CONCLUSIONES
+
+Nuestro dataset es especial en el sentido de que contiene muy pocas variables, y cada una de ellas es una predicción que proviene de un experimento. Por esta razón, hemos encontrado dificultades al intentar realizar predicciones, ya que estamos clasificando basándonos en predicciones previas. Además, al ser datos obtenidos de experimentos, no todas las variables siguen una distribución normal, lo que podría estar generando problemas adicionales.
+
+A pesar de estos desafíos, al analizar las variables de forma individual y agrupada, hemos observado ciertos detalles que podrían diferenciarlas de las demás, lo cual podría facilitar la clasificación. Aunque los patrones no son completamente claros, hemos notado ciertas relaciones de algunas variables con la localización, lo que podría ser útil para la clasificación.
+
+Antes de intentar realizar predicciones, verificamos que las variables no estaban muy correlacionadas, lo que esperábamos, ya que en cada experimento se intentaba determinar una posición diferente. Esta baja correlación, sumada a la limitada cantidad de variables, nos ha impedido aprovechar herramientas como el PCA (Análisis de Componentes Principales) o el Análisis Factorial, que podrían haber sido útiles para visualizar los datos y las agrupaciones, pero que, al no haberlas usado, nos ha dificultado ver con claridad las posiciones dentro de los clústeres.
+
+Al comenzar con el análisis de clustering, observamos que, en general, los resultados no eran tan útiles para realizar la clasificación que queríamos. Sin embargo, al revisar los diferentes métodos, hemos llegado a algunas conclusiones importantes. La primera de ellas es algo que sospechábamos desde el inicio: al utilizar métodos como K-means en el clustering no jerárquico y AGNES en el jerárquico, hemos logrado separar el dataset en grupos de forma razonable. Sin embargo, esta separación no parece estar directamente relacionada con las localizaciones esperadas. Los grupos formados corresponden a proteínas que se mueven especialmente en espacios más amplios de la célula. Esto nos ha llevado a pensar que quizás haya una forma más adecuada de clasificar la posición de las proteínas desde una perspectiva más dinámica y amplia.
+
+Otra conclusión importante que hemos sacado del análisis de clustering es que con ciertos métodos, como DBSCAN, hemos podido diferenciar claramente qué proteínas se encuentran en los peroxisomas. Esto sugiere que una buena práctica sería probar diferentes métodos para realizar clasificaciones binarias de cada localización. Con una investigación adicional sobre qué métodos utilizar y cuáles son más efectivos para cada tipo de variable, podríamos obtener buenos resultados para localizar una proteína en una posición específica.
+
+Por último, intentamos aplicar técnicas de análisis supervisado como SVM y métodos discriminantes. Sin embargo, los resultados obtenidos no han sido mejores que aquellos alcanzados con métodos previos que ya se habían probado en el estudio, como Binary Decision Tree y Bayesian Classifier. Esto nos lleva a pensar que, aunque hemos utilizado métodos adecuados para nuestro conjunto de datos, es complicado realizar una buena predicción debido a la naturaleza de los datos y las proteínas involucradas.
+
+## PROPUESTAS PARA UNA CONTINUACION FUTURA
+
+Lo primero que haríamos sería proponer a los expertos en el análisis de proteínas en la célula reconsiderar la forma de clasificar la posición de las proteínas. Como hemos observado, tal vez una proteína no se encuentre en un único lugar, sino que trabaje en diferentes zonas de la célula y tenga un rango de movimiento. Para facilitar la reclasificación, les proporcionariamos el análisis cluster con diferentes métodos para recomendarles diversas opciones que ellos podrán corroborar o no. Por ejemplo, si tenemos un clúster que claramente recoge proteínas que van del núcleo a las mitocondrias, les propondríamos y consultaríamos si existe una clase de células de este tipo.
+
+Por otro lado, les comentaríamos la posibilidad de separar ciertas localizaciones específicas con los métodos mencionados.
+
+En cuanto a seguir con nuestro análisis, podríamos profundizar en la clasificación supervisada probando modelos que hoy en día son muy eficientes, como las redes neuronales. Creemos que para que los clasificadores funcionen de manera óptima, ya sean los que hemos probado o nuevos, sería necesario realizar más experimentos para obtener una muestra más grande, ya que hay clases con muy pocas proteínas. Para solventar este problema, también llevaríamos a cabo un balanceo de datos o una creación artificial de más datos. De esta forma, los modelos funcionarán con mayor precisión al tener más datos con los que ser entrenados.
+
+Respecto a la creación de la app, se podrían ampliar sus posibilidades añadiendo más modelos de predicción en la sección de *experimentar*, como por ejemplo Random Forest o redes neuronales. También sería útil mejorar los modelos actuales ajustando sus parámetros, comparando su rendimiento y mostrando resultados con gráficos simples. Además, se podría permitir que los usuarios carguen sus propios datos para probar los modelos, haciendo la app más interactiva y útil.
